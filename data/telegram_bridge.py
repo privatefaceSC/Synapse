@@ -108,10 +108,11 @@ _DEFAULT_MEDIA_MAX_MB = 20
 _DEFAULT_MEDIA_STORE_MAX_MB = 450
 _DEFAULT_MEDIA_CACHE_TARGET_MB = 350
 _DEFAULT_MEDIA_CLEANUP_INTERVAL_SECONDS = 30 * 60
-_MEDIA_TRIM_POLICY_VERSION = 3
+_MEDIA_TRIM_POLICY_VERSION = 4
 _DEFAULT_CATCHUP_IMAGE_MAX_MB = 8
 _CATCHUP_MEDIA_MAX_AGE_SECONDS = 15 * 60
 _MEDIA_EVICTION_GRACE_SECONDS = 15 * 60
+_OLD_MEDIA_MIN_AGE_SECONDS = 7 * 24 * 60 * 60
 _REMOTE_ATTACHMENT_KINDS = frozenset({
     "image", "video", "video_note", "voice", "audio", "file",
 })
@@ -662,13 +663,163 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
     return freed
 
 
-def trim_media_cache(force=False):
-    """Автоматически сжать media/ до безопасной цели.
+def _evict_unreferenced_media(bytes_needed, existing_files=None):
+    """Remove old encrypted files that have no reference anywhere in the DB.
 
-    Удаляются только старые Telegram-вложения, которые можно
-    восстановить по tg_message_id. Attachment остаётся в базе, поэтому
-    UI покажет «Загрузить». MAX/одноразовые/общие файлы не
-    трогаются. Возвращает компактную статистику.
+    A failed upload or a deleted sticker can leave a file behind.  Keep the
+    recent-file grace period because a writer creates its file before the DB
+    transaction commits.  Limit the sweep to message files and stickers;
+    avatar caches have their own lifetime and may be regenerated elsewhere.
+    """
+    bytes_needed = max(0, int(bytes_needed or 0))
+    if not bytes_needed:
+        return 0
+    if existing_files is None:
+        _total, existing_files = _scan_media_store()
+    if not existing_files:
+        return 0
+
+    from data import db_sessions
+    from data.attachments import Attachment
+    from data.contacts import Contact
+    from data.direct import DirectAttachment
+    from data.stickers import SavedSticker
+    from data.users import Messages
+
+    db = db_sessions.create_session()
+    try:
+        referenced = set()
+        for column in (Attachment.stored_path, DirectAttachment.stored_path,
+                       SavedSticker.stored_path, Contact.avatar_path,
+                       Messages.author_avatar_path):
+            referenced.update(path for (path,) in db.query(column).all()
+                              if path)
+    finally:
+        db.rollback()
+        db.close()
+
+    cutoff = time.time() - _MEDIA_EVICTION_GRACE_SECONDS
+    candidates = []
+    for stored_path, (last_access, full_path, expected_size) in existing_files.items():
+        parts = stored_path.split('/')
+        if (len(parts) < 2 or not parts[0].isdigit()
+                or stored_path in referenced or last_access > cutoff):
+            continue
+        message_file = (len(parts) == 2 and
+                        re.fullmatch(r'[0-9a-f]{32}\.enc', parts[1]))
+        sticker_file = (len(parts) >= 3 and parts[1] == 'stickers')
+        if not (message_file or sticker_file):
+            continue
+        if _safe_media_file_path(stored_path) != full_path:
+            continue
+        candidates.append((last_access, full_path, expected_size))
+
+    candidates.sort(key=lambda item: item[0])
+    freed = removed = 0
+    for _last_access, full_path, expected_size in candidates:
+        try:
+            os.remove(full_path)
+        except OSError:
+            continue
+        freed += max(0, int(expected_size or 0))
+        removed += 1
+        if freed >= bytes_needed:
+            break
+    if removed:
+        _invalidate_media_usage_cache()
+        logger.info('Evicted %s unreferenced media files (%s bytes)',
+                    removed, freed)
+    return freed
+
+
+def _evict_old_media(bytes_needed, existing_files=None):
+    """Last resort under quota pressure: remove old photos and videos.
+
+    Keep the Attachment row so the chat explicitly shows an unavailable file.
+    Prefer Android media, then old Telegram messages already deleted at the
+    source, and finally Synapse media. Never touch pinned, recent, shared,
+    saved-sticker, or one-time Telegram media.
+    """
+    bytes_needed = max(0, int(bytes_needed or 0))
+    if not bytes_needed:
+        return 0
+    if existing_files is None:
+        _total, existing_files = _scan_media_store()
+    if not existing_files:
+        return 0
+
+    from datetime import datetime, timedelta
+
+    from sqlalchemy import and_, exists, or_
+    from sqlalchemy.orm import aliased
+
+    from data import db_sessions
+    from data.attachments import Attachment
+    from data.direct import DirectAttachment
+    from data.stickers import SavedSticker
+    from data.users import Messages
+
+    other_attachment = aliased(Attachment)
+    db = db_sessions.create_session()
+    try:
+        rows = (db.query(Attachment.stored_path, Messages.messenger_name)
+                .join(Messages, Messages.id == Attachment.message_id)
+                .filter(
+                    Attachment.user_id == Messages.user_id,
+                    Attachment.kind.in_(('image', 'video', 'video_note')),
+                    Messages.created_at < datetime.now() - timedelta(
+                        seconds=_OLD_MEDIA_MIN_AGE_SECONDS),
+                    Messages.pinned_at.is_(None),
+                    Messages.tg_ttl_seconds.is_(None),
+                    or_(Messages.messenger_name.in_(('MAX', 'VK', 'Synapse')),
+                        and_(Messages.messenger_name == 'Telegram',
+                             Messages.deleted_at.isnot(None))),
+                    ~exists().where(
+                        DirectAttachment.stored_path == Attachment.stored_path),
+                    ~exists().where(
+                        SavedSticker.stored_path == Attachment.stored_path),
+                    ~exists().where(and_(
+                        other_attachment.stored_path == Attachment.stored_path,
+                        other_attachment.id != Attachment.id)),
+                ).all())
+    finally:
+        db.rollback()
+        db.close()
+
+    cutoff = time.time() - _OLD_MEDIA_MIN_AGE_SECONDS
+    priority = {'MAX': 0, 'VK': 1, 'Telegram': 2, 'Synapse': 3}
+    candidates = []
+    for stored_path, messenger in rows:
+        file_meta = existing_files.get(stored_path)
+        if file_meta is None:
+            continue
+        last_access, full_path, expected_size = file_meta
+        if (last_access > cutoff
+                or _safe_media_file_path(stored_path) != full_path):
+            continue
+        candidates.append((priority[messenger], last_access,
+                           full_path, expected_size))
+    candidates.sort()
+
+    freed = removed = 0
+    for _priority, _last_access, full_path, expected_size in candidates:
+        try:
+            os.remove(full_path)
+        except OSError:
+            continue
+        freed += max(0, int(expected_size or 0))
+        removed += 1
+        if freed >= bytes_needed:
+            break
+    if removed:
+        _invalidate_media_usage_cache()
+        logger.info('Evicted %s old media files (%s bytes)', removed, freed)
+    return freed
+
+
+def trim_media_cache(force=False):
+    """Освободить место: Telegram-кэш, бесхозные файлы и, при лимите,
+    старые фото/видео. Ссылки на существующие сообщения сохраняются.
     """
     global _media_trimmed_at
     target = _media_cache_target_bytes()
@@ -699,7 +850,7 @@ def trim_media_cache(force=False):
                     if before <= target:
                         _mark_shared_media_trim()
                         logger.info(
-                            "Automatic Telegram media cache trim checked: "
+                            "Automatic media cache trim checked: "
                             "%s bytes (target %s), nothing to remove",
                             before, target)
                         return {"checked": True, "before": before,
@@ -708,6 +859,13 @@ def trim_media_cache(force=False):
                                  + _media_eviction_hysteresis(target))
                     freed = _evict_reloadable_telegram_media(
                         requested, existing_files=existing_files)
+                    if freed < requested:
+                        freed += _evict_unreferenced_media(
+                            requested - freed, existing_files=existing_files)
+                    if (freed < requested
+                            and before > _media_store_max_bytes()):
+                        freed += _evict_old_media(
+                            requested - freed, existing_files=existing_files)
                     after = max(0, before - freed)
                 _mark_shared_media_trim()
             except Exception:
@@ -717,7 +875,7 @@ def trim_media_cache(force=False):
                 _media_trimmed_at = 0.0
                 raise
     logger.info(
-        "Automatic Telegram media cache trim: %s -> %s bytes "
+        "Automatic media cache trim: %s -> %s bytes "
         "(target %s, freed %s)", before, after, target,
         max(0, before - after))
     return {"checked": True, "before": before,
@@ -774,8 +932,8 @@ def schedule_media_cache_trim():
 def reserve_media_write(size, replacing_size=0):
     """Атомарно резервирует место для любого writer в этом процессе.
 
-    Если лимит достигнут, сначала вытесняем безопасно восстановимый
-    Telegram-кэш. Локи берём в порядке eviction -> reservation,
+    Если лимит достигнут, сначала вытесняем восстановимый Telegram-кэш,
+    затем бесхозные и старые файлы. Локи берём в порядке eviction -> reservation,
     чтобы параллельные upload-запросы не зависли.
     """
     global _media_reserved_bytes
@@ -804,14 +962,20 @@ def reserve_media_write(size, replacing_size=0):
                         size=size, replacing_size=replacing_size)
                 needed = projected - limit
             try:
+                requested = needed + _media_eviction_hysteresis(limit)
                 freed = _evict_reloadable_telegram_media(
-                    needed + _media_eviction_hysteresis(limit),
-                    existing_files=existing_files)
+                    requested, existing_files=existing_files)
+                if freed < requested:
+                    freed += _evict_unreferenced_media(
+                        requested - freed, existing_files=existing_files)
+                if freed < requested:
+                    freed += _evict_old_media(
+                        requested - freed, existing_files=existing_files)
             except Exception:  # noqa: BLE001
-                # Ошибка SQLite/обхода кэша не должна ронять upload.
+                # Ошибка БД/обхода кэша не должна ронять upload.
                 # Ниже повторная проверка либо разрешит запись,
                 # либо вернёт штатную 507 через MediaStoreFullError.
-                logger.exception("Telegram media eviction failed")
+                logger.exception("Media eviction failed")
                 freed = 0
             after = max(0, before - freed)
             with _media_reservation_lock:

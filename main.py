@@ -9233,6 +9233,7 @@ def register_routes(app: Flask) -> None:
 
     @app.route('/add', methods=['POST'])
     def add_message():
+        from data.attachments import Attachment
         from data.contacts import record_message
 
         sender = request.form.get('sender')
@@ -9268,13 +9269,35 @@ def register_routes(app: Flask) -> None:
         message_author = author if is_group and author else None
 
         def persist_notification(write_db):
-            return record_message(
+            msg = record_message(
                 write_db, user_id, messenger_name, sender, text_value,
                 author=message_author, package_name=package_name,
                 is_group=is_group, contact_avatar_path=chat_avatar_path,
                 author_avatar_path=author_avatar_path,
                 notification_dedup_key=dedup_key,
                 created_at=created_at, commit=False)
+            # MAX may send a text-only photo notification separately from the
+            # file upload, with a different notification key.  Do not show a
+            # second "📷 Фото" bubble after the file has already arrived.
+            if (msg is not None and messenger_name == 'MAX'
+                    and text_value.strip().casefold() == '📷 фото'):
+                moment = created_at or msg.created_at
+                media_message = (write_db.query(Messages.id)
+                                 .join(Attachment, Attachment.message_id == Messages.id)
+                                 .filter(Messages.user_id == user_id,
+                                         Messages.handle_id == msg.handle_id,
+                                         Messages.sender == msg.sender,
+                                         Messages.id != msg.id,
+                                         Messages.created_at.between(
+                                             moment - timedelta(seconds=10),
+                                             moment + timedelta(seconds=10)),
+                                         Attachment.kind == 'image')
+                                 .first())
+                if media_message is not None and not write_db.query(Attachment.id).filter(
+                        Attachment.message_id == msg.id).first():
+                    write_db.delete(msg)
+                    return None
+            return msg
 
         try:
             msg = db_sessions.run_write_transaction(persist_notification)
@@ -9322,31 +9345,53 @@ def register_routes(app: Flask) -> None:
             return 'OK Disabled', 200
 
         # Если это фото уже было (Max/VK шлёт повторно) - не создаём дубль
+        existing_media = None
         if dedup_key is not None:
             exists = (db.query(Attachment)
                       .filter(Attachment.user_id == user_id,
                               Attachment.dedup_key == dedup_key).first())
             if exists is not None:
-                # Старый Android-клиент мог успеть загрузить файл после
-                # долгой очереди без исходной отметки времени. Повтор нового
-                # клиента не создаёт второй attachment, но восстанавливает
-                # правильное место уже существующего сообщения в ленте.
-                if created_at is not None:
-                    existing_message = (db.query(Messages)
-                                        .filter(Messages.id ==
-                                                exists.message_id,
-                                                Messages.user_id == user_id)
-                                        .first())
-                    if existing_message is not None:
-                        existing_message.created_at = created_at
-                        existing_message.time = created_at.strftime('%H:%M')
-                        db.commit()
-                return 'OK Duplicate', 200
+                if messenger_name == 'MAX':
+                    existing_media = (exists.message_id, exists.stored_path)
+                else:
+                    # Old clients may retry after a long offline queue.
+                    if created_at is not None:
+                        existing_message = (db.query(Messages)
+                                            .filter(Messages.id == exists.message_id,
+                                                    Messages.user_id == user_id)
+                                            .first())
+                        if existing_message is not None:
+                            existing_message.created_at = created_at
+                            existing_message.time = created_at.strftime('%H:%M')
+                            db.commit()
+                    return 'OK Duplicate', 200
 
         db.rollback()
         data = upload.read()
         if not data:
             return 'Bad Request', 400
+        if existing_media is not None:
+            # Some MAX albums reuse a URI (and thus the Android dedup_key)
+            # for different photos.  Compare content before treating it as a
+            # retry, then give each distinct file a stable bounded key.
+            if _read_media_bytes(existing_media[1]) == data:
+                if created_at is not None:
+                    old_message = (db.query(Messages)
+                                   .filter(Messages.id == existing_media[0],
+                                           Messages.user_id == user_id).first())
+                    if old_message is not None:
+                        old_message.created_at = created_at
+                        old_message.time = created_at.strftime('%H:%M')
+                        db.commit()
+                return 'OK Duplicate', 200
+            dedup_key = ('max:' + hashlib.sha256(dedup_key.encode()).hexdigest()
+                         + ':' + hashlib.sha256(data).hexdigest())
+            if db.query(Attachment.id).filter(
+                    Attachment.user_id == user_id,
+                    Attachment.dedup_key == dedup_key).first():
+                db.rollback()
+                return 'OK Duplicate', 200
+            db.rollback()
 
         chat_avatar_path = _save_notification_avatar(
             user_id, request.form.get('chat_avatar'))
@@ -9376,6 +9421,22 @@ def register_routes(app: Flask) -> None:
                 mime=upload.mimetype, original_name=upload.filename or None,
                 stored_path=stored_path, size=len(data), dedup_key=dedup_key,
             ))
+            if messenger_name == 'MAX' and kind == 'image':
+                moment = created_at or msg.created_at
+                placeholders = (write_db.query(Messages)
+                                .filter(Messages.user_id == user_id,
+                                        Messages.handle_id == msg.handle_id,
+                                        Messages.sender == msg.sender,
+                                        Messages.id != msg.id,
+                                        Messages.created_at.between(
+                                            moment - timedelta(seconds=10),
+                                            moment + timedelta(seconds=10)))
+                                .all())
+                for duplicate in placeholders:
+                    if ((duplicate.text or '').strip().casefold() == '📷 фото'
+                            and not write_db.query(Attachment.id).filter(
+                                Attachment.message_id == duplicate.id).first()):
+                        write_db.delete(duplicate)
             return msg
 
         try:
