@@ -4376,6 +4376,11 @@
     <a href="/users"><span class="menu-ico">{{ contact_icon('users') }}</span>Пользователи</a>
     {% endif %}
     <hr>
+    <button type="button" data-global-notifications-toggle
+            data-global-notifications-enabled="{{ '1' if notifications_enabled else '0' }}">
+        <span class="menu-ico" data-notifications-icon>{{ contact_icon('bell-off' if notifications_enabled else 'bell') }}</span>
+        <span data-notifications-label>{{ 'Выключить все уведомления' if notifications_enabled else 'Включить все уведомления' }}</span>
+    </button>
     <button type="button" data-contacts-theme-toggle>
         <span class="menu-ico" data-contacts-theme-icon>{{ contact_icon('moon') }}</span>
         <span data-contacts-theme-label>Тема</span>
@@ -4527,6 +4532,7 @@
                  aria-label="Папки чатов" hidden></nav>
             <div class="contact-list" id="contact-list"
                  data-active-id="{{ selected.id if selected else '' }}"
+                 data-notifications-enabled="{{ '1' if notifications_enabled else '0' }}"
                  data-archive-mode="{{ '1' if archive_mode else '0' }}"
                  data-creator-mode="{{ '1' if creator_mode else '0' }}"
                  data-user-id="{{ session.get('user_id', '') }}">
@@ -5958,6 +5964,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 (function() {
     const list = document.getElementById('contact-list');
     if (!list) return;
+    window.synapseNotificationsEnabled =
+        list.dataset.notificationsEnabled !== '0';
     const archiveMode = list.dataset.archiveMode === '1';
     const creatorMode = list.dataset.creatorMode === '1';
     const creatorCardsEl = document.getElementById('synapse-creator-cards');
@@ -6080,6 +6088,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     const notifBtn = document.getElementById('enable-notif-btn');
     function syncNotifBtn() {
         if (!notifBtn) return;
+        if (window.synapseNotificationsEnabled === false) {
+            notifBtn.hidden = true;
+            return;
+        }
         if (!supportsWebPush()) { notifBtn.hidden = true; return; }
         const perm = Notification.permission;
         notifBtn.hidden = (perm !== 'default');
@@ -6090,6 +6102,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
     }
     syncNotifBtn();
+    document.addEventListener('synapse:notifications-setting', syncNotifBtn);
     if (notifBtn) {
         notifBtn.addEventListener('click', async () => {
             if (Notification.permission === 'denied') {
@@ -6128,6 +6141,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const next = {};
         contacts.forEach(c => { next[c.id] = c.unread_count || 0; });
         if (prev === null) { notifBaseline = next; return; }
+        if (window.synapseNotificationsEnabled === false) {
+            notifBaseline = next;
+            return;
+        }
         const activeId = String(list.dataset.activeId || '');
         let fired = false;
         contacts.forEach(c => {
@@ -6481,6 +6498,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
             const data = await r.json();
             contactsPollFailures = 0;
+            if (typeof data.notifications_enabled === 'boolean') {
+                if (window.synapseApplyNotificationPreference) {
+                    window.synapseApplyNotificationPreference(
+                        data.notifications_enabled);
+                } else {
+                    window.synapseNotificationsEnabled =
+                        data.notifications_enabled;
+                }
+            }
             maybeNotify(data.contacts);
             const sig = JSON.stringify(data.contacts.map(
                 c => [c.id, c.display_name, c.last_time, c.last_preview,

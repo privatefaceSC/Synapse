@@ -30,6 +30,10 @@ class User(SqlAlchemyBase):
     # Последняя активность в веб-интерфейсе Synapse. Обновляется редким
     # heartbeat-запросом, чтобы показывать реальный онлайн и время входа.
     last_seen_at = sqlalchemy.Column(sqlalchemy.DateTime, nullable=True)
+    # Общий выключатель браузерных уведомлений для всех устройств аккаунта.
+    notifications_enabled = sqlalchemy.Column(
+        sqlalchemy.Boolean, nullable=False, default=True,
+        server_default=sqlalchemy.true())
     # Постоянная отметка создателя. Не зависит от username: username можно
     # менять, а статус должен оставаться привязанным к конкретному аккаунту.
     is_creator = sqlalchemy.Column(sqlalchemy.Boolean, default=False,

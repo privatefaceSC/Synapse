@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 3
-_POSTGRES_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 4
+_POSTGRES_SCHEMA_VERSION = 2
 
 
 @contextmanager
@@ -146,6 +146,9 @@ def _init_postgresql_schema(engine):
         if version is not None and version >= _POSTGRES_SCHEMA_VERSION:
             return
         SqlAlchemyBase.metadata.create_all(conn)
+        conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
+            "notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE")
         _apply_postgresql_indexes(conn)
         conn.exec_driver_sql("DELETE FROM synapse_schema_version")
         conn.execute(sa.text(
@@ -248,6 +251,7 @@ def _apply_light_migrations(engine):
                   ("preferred_lang", "VARCHAR"),
                   ("about_seen_at", "DATETIME"),
                   ("last_seen_at", "DATETIME"),
+                  ("notifications_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
                   ("is_creator", "BOOLEAN")],
         "chat_topics": [("topic_id", "BIGINT")],
         "web_push_subscriptions": [("origin", "VARCHAR")],

@@ -339,6 +339,13 @@ def subscription_status(db, user_id: int) -> dict:
 
 def _send_payload_to_user(db, user_id: int, payload: dict) -> dict:
     from data.webpush_subscriptions import WebPushSubscription
+    from data.users import User
+
+    notifications_enabled = (db.query(User.notifications_enabled)
+                             .filter(User.id == user_id).scalar())
+    if notifications_enabled is not True:
+        return {"sent": 0, "failed": 0, "disabled": 0, "active": 0,
+                "success_statuses": []}
 
     subs = (db.query(WebPushSubscription)
             .filter(WebPushSubscription.user_id == user_id,

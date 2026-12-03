@@ -118,6 +118,10 @@
                                 <span class="gm-ico"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/ui-icons.svg#users"></use></svg></span>Пользователи</a>
                             {% endif %}
                             <hr>
+                            <button type="button" data-global-notifications-toggle disabled>
+                                <span class="gm-ico" data-notifications-icon><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/ui-icons.svg#bell-off"></use></svg></span>
+                                <span data-notifications-label>Уведомления</span>
+                            </button>
                             <button type="button" id="theme-toggle">
                                 <span class="gm-ico" id="theme-toggle-icon"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/ui-icons.svg#moon"></use></svg></span>
                                 <span id="theme-toggle-label">Тёмная тема</span>
@@ -215,6 +219,9 @@
             window.addEventListener('online', pingPresence);
         })();
     </script>
+    {% endif %}
+    {% if session.get('user_id') and not service_restricted %}
+    <script src="/static/notifications-toggle.js?v=1"></script>
     {% endif %}
 </body>
 </html>

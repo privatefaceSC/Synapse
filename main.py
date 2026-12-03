@@ -5080,6 +5080,8 @@ def register_routes(app: Flask) -> None:
         return render_template('contacts.html', contacts=contacts,
                                selected=None, selected_handles=[],
                                messages=None, archive_mode=archive_mode,
+                               notifications_enabled=db.get(
+                                   User, user_id).notifications_enabled,
                                creator_mode=creator_mode,
                                creator_cards=(
                                    _creator_cards(db, user_id)
@@ -5102,7 +5104,8 @@ def register_routes(app: Flask) -> None:
         contacts = _filter_discussion_contacts(db, contacts)
         contacts = _filter_archived_contacts(contacts, archive_mode)
         _enrich_with_last_message(db, contacts)
-        return jsonify({'contacts': [
+        return jsonify({'notifications_enabled': db.get(
+            User, user_id).notifications_enabled, 'contacts': [
             {
                 'id': c.id,
                 'display_name': c.display_name,
@@ -5388,6 +5391,8 @@ def register_routes(app: Flask) -> None:
                                can_reply=can_reply, reply_via=reply_via,
                                is_group=is_group, chat_type=chat_type,
                                notifications_muted=bool(contact.muted),
+                               notifications_enabled=db.get(
+                                   User, user_id).notifications_enabled,
                                messengers=available, current_messenger=current_m,
                                selected_presence=selected_presence,
                                selected_activity=selected_activity,
@@ -9164,6 +9169,26 @@ def register_routes(app: Flask) -> None:
         resp.mimetype = 'application/manifest+json'
         resp.headers['Cache-Control'] = 'no-cache'
         return resp
+
+    @app.route('/api/notifications/settings', methods=['GET', 'POST'])
+    def notification_settings():
+        if not session.get('user_id'):
+            return jsonify({'error': 'unauthorized'}), 401
+        db = get_db()
+        user = db.get(User, session['user_id'])
+        if user is None:
+            return jsonify({'error': 'unauthorized'}), 401
+        if request.method == 'POST':
+            payload = request.get_json(silent=True) or {}
+            enabled = payload.get('enabled')
+            if type(enabled) is not bool:
+                return jsonify({'error': 'bad_enabled'}), 400
+            if user.notifications_enabled != enabled:
+                user.notifications_enabled = enabled
+                db.commit()
+        response = jsonify({'enabled': user.notifications_enabled})
+        response.headers['Cache-Control'] = 'no-store'
+        return response
 
     @app.route('/api/webpush/vapid-public-key')
     def webpush_vapid_public_key():
