@@ -5080,7 +5080,6 @@ async def _refresh_status(user_id=None):
             await _activate(owner, client=client)
         else:
             state["authorized"] = False
-            _clear_connected_marker(owner)
     return state
 
 
