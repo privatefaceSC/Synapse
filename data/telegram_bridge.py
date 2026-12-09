@@ -2305,10 +2305,10 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
                                     max_new_messages=None):
     """Best-effort catch-up последних Telegram-сообщений.
 
-    Live NewMessage обычно ловит входящие/исходящие сразу. Но после рестарта,
-    сетевого обрыва или сбоя фонового event-stream часть апдейтов можно
-    пропустить. Этот проход дешево догоняет последние сообщения из недавних
-    диалогов и сохраняет только те tg_message_id, которых ещё нет в БД.
+    Live NewMessage обычно ловит входящие/исходящие сразу. После рестарта,
+    сетевого обрыва или сбоя event-stream догоняем только уже появившиеся в
+    Synapse чаты. Не импортируем старую историю нового Telegram-диалога при
+    первом подключении аккаунта или пока в нём не произошло live-событие.
     """
     owner = _normalize_user_id(user_id)
     if expected_lifecycle is None:
@@ -2380,12 +2380,24 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
         if _is_muted(dialog):
             muted_ids.update(dialog_ids)
 
+        # Метаданные существующих чатов сверяем и без загрузки истории.
+        archive_handle_types = _archive_handle_types_for_entity(chat)
+        archive_states.append((chat_id, archived, archive_handle_types))
+        if (chat_type in ('group', 'channel')
+                and hasattr(chat, 'forum')):
+            _apply_telegram_forum_state(
+                owner, chat_id, bool(getattr(chat, 'forum', False)),
+                allowed_types=archive_handle_types)
+
         latest_local_id = (await asyncio.to_thread(
             _telegram_latest_message_ids, owner, [chat_id])).get(chat_id, 0)
+        if not latest_local_id:
+            # Иначе iter_messages(limit=8) создаёт новый контакт из старых
+            # сообщений, даже если никто не написал после подключения.
+            continue
         # При длинном обрыве идём от первого пропущенного сообщения вперёд.
         # Иначе сохранение восьми самых новых перескочит через весь пробел.
-        history_kwargs = ({"min_id": latest_local_id, "reverse": True}
-                          if latest_local_id else {})
+        history_kwargs = {"min_id": latest_local_id, "reverse": True}
         per_dialog_limit = (min(message_limit, max_new_messages - saved)
                             if max_new_messages is not None
                             else message_limit)
@@ -2462,18 +2474,6 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
                 notify=False,
                 expected_lifecycle=expected_lifecycle)
             saved += 1
-        # Статус архива приходит от самого Dialog, а не вычисляется по
-        # числовым вариантам ID сообщения. Так входящее сообщение само по
-        # себе не меняет архив, но catch-up подхватывает действие из Telegram.
-        archive_handle_types = _archive_handle_types_for_entity(chat)
-        archive_states.append((chat_id, archived, archive_handle_types))
-        # Entity уже пришла вместе со списком диалогов, поэтому определение
-        # форума не требует отдельного блокирующего MTProto-запроса из UI.
-        if (chat_type in ('group', 'channel')
-                and hasattr(chat, 'forum')):
-            _apply_telegram_forum_state(
-                owner, chat_id, bool(getattr(chat, 'forum', False)),
-                allowed_types=archive_handle_types)
     if _lifecycle_token(owner) == expected_lifecycle:
         # Снимок только изменившихся диалогов не является полным: его
         # применение могло бы снять архив с объединённого контакта.
@@ -2514,7 +2514,8 @@ async def _probe_live_dialog_gaps(user_id=None):
     local = await asyncio.to_thread(
         _telegram_latest_message_ids, owner, remote.keys())
     return ({chat_id: remote_id for chat_id, remote_id in remote.items()
-             if remote_id > local.get(chat_id, 0)}, local)
+             if local.get(chat_id, 0) > 0
+             and remote_id > local[chat_id]}, local)
 
 
 async def _safe_sync_recent_dialogs(user_id=None, probe_only=False):
