@@ -377,6 +377,28 @@ def _telegram_placeholder_media_kind(text):
     }.get((text or '').strip())
 
 
+def _is_max_photo_placeholder(text):
+    # MAX uses both ordinary and non-breaking spaces in photo notifications.
+    return ' '.join((text or '').casefold().split()) == '📷 фото'
+
+
+def _without_redundant_max_photo_placeholders(msgs):
+    """Hide already stored text notifications paired with a MAX photo."""
+    photos = [m for m in msgs if m.messenger_name == 'MAX'
+              and any(a.kind == 'image' for a in m.media)
+              and m.created_at is not None]
+    if not photos:
+        return msgs
+    return [m for m in msgs if not (
+        m.messenger_name == 'MAX' and not m.media
+        and _is_max_photo_placeholder(m.text)
+        and m.created_at is not None
+        and any(photo.id != m.id and photo.handle_id == m.handle_id
+                and photo.sender == m.sender
+                and abs((photo.created_at - m.created_at).total_seconds()) <= 10
+                for photo in photos))]
+
+
 def _telegram_media_is_restorable(message, kind):
     return bool(
         message is not None
@@ -5382,6 +5404,7 @@ def register_routes(app: Flask) -> None:
             m.author_avatar_url = _message_author_avatar_url(m)
             m.author_profile_url = _message_author_profile_url(m)
         _attach_media(db, msgs)
+        msgs = _without_redundant_max_photo_placeholders(msgs)
         _attach_replies(db, msgs, contact)
         _attach_reactions(db, msgs)
         _attach_forwards(db, msgs, user_id)
@@ -5482,6 +5505,7 @@ def register_routes(app: Flask) -> None:
                      .all())
         has_older = len(msgs_desc) > page_limit
         msgs = list(reversed(msgs_desc[:page_limit]))
+        older_before_id = msgs[0].id if msgs else None
         # Запросы before_id только листают старую историю. А обычный
         # polling помечает чат прочитанным только если в нём есть
         # новое входящее. Пустой polling больше не берёт write-lock.
@@ -5512,6 +5536,7 @@ def register_routes(app: Flask) -> None:
         if read_state_changed:
             _commit_best_effort(db, 'messages_json.read_state')
         _attach_media(db, msgs)
+        msgs = _without_redundant_max_photo_placeholders(msgs)
         _attach_replies(db, msgs, contact)
         _attach_reactions(db, msgs)
         _attach_forwards(db, msgs, user_id)
@@ -5546,7 +5571,7 @@ def register_routes(app: Flask) -> None:
             # добавлять SQL-запрос к каждому открытию/опросу чата.
             'topics': [],
             'has_older': has_older,
-            'older_before_id': msgs[0].id if msgs else None,
+            'older_before_id': older_before_id,
             'messages': [
                 {'id': m.id, 'sender': m.sender, 'text': m.visible_text,
                  'text_html': m.visible_text_html,
@@ -9305,7 +9330,7 @@ def register_routes(app: Flask) -> None:
             # file upload, with a different notification key.  Do not show a
             # second "📷 Фото" bubble after the file has already arrived.
             if (msg is not None and messenger_name == 'MAX'
-                    and text_value.strip().casefold() == '📷 фото'):
+                    and _is_max_photo_placeholder(text_value)):
                 moment = created_at or msg.created_at
                 media_message = (write_db.query(Messages.id)
                                  .join(Attachment, Attachment.message_id == Messages.id)
@@ -9458,7 +9483,7 @@ def register_routes(app: Flask) -> None:
                                             moment + timedelta(seconds=10)))
                                 .all())
                 for duplicate in placeholders:
-                    if ((duplicate.text or '').strip().casefold() == '📷 фото'
+                    if (_is_max_photo_placeholder(duplicate.text)
                             and not write_db.query(Attachment.id).filter(
                                 Attachment.message_id == duplicate.id).first()):
                         write_db.delete(duplicate)
