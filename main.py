@@ -6263,14 +6263,56 @@ def register_routes(app: Flask) -> None:
                                  'has_sticker_pack': bool(a.sticker_pack_key)}
                                 for a in local_atts
                             ]})
-        tg_handle, notif_handle = _reply_channel(m_handles)
+        reply_handles = m_handles
+        tg_handle, notif_handle = _reply_channel(reply_handles)
         if tg_handle is None and notif_handle is None and requested_messenger:
             # Запрошен мессенджер, в котором ответ невозможен — пробуем глобально.
-            tg_handle, notif_handle = _reply_channel(handles)
+            reply_handles = handles
+            tg_handle, notif_handle = _reply_channel(reply_handles)
         if tg_handle is None and notif_handle is None:
             return jsonify({'error': 'no_reply_channel'}), 400
         if forward_source is not None and tg_handle is None:
             return jsonify({'error': 'target_not_telegram'}), 400
+
+        reply_raw = request.form.get('reply_to')
+        try:
+            reply_id = int(reply_raw) if reply_raw else None
+        except (TypeError, ValueError):
+            reply_id = None
+
+        if notif_handle is not None:
+            # У объединённого контакта могут быть два чата одного приложения.
+            # Первый handle в БД часто давно не имеет активного уведомления:
+            # тогда Android не найдёт кнопку «Ответить», хотя в ленте только
+            # что появилось сообщение из второго чата.
+            candidates = [
+                h for h in reply_handles
+                if h.messenger_name == notif_handle.messenger_name
+                and _package_for_handle(h)
+            ]
+            if len(candidates) > 1:
+                by_id = {h.id: h for h in candidates}
+                chosen_id = None
+                if reply_id:
+                    quoted = db.query(Messages.handle_id).filter(
+                        Messages.id == reply_id,
+                        Messages.user_id == user_id,
+                        Messages.handle_id.in_(by_id),
+                    ).first()
+                    if quoted is not None:
+                        chosen_id = quoted.handle_id
+                if chosen_id is None:
+                    latest = db.query(Messages.handle_id).filter(
+                        Messages.user_id == user_id,
+                        Messages.handle_id.in_(by_id),
+                        Messages.outgoing.is_(False),
+                    ).order_by(
+                        Messages.created_at.desc(), Messages.id.desc()
+                    ).first()
+                    if latest is not None:
+                        chosen_id = latest.handle_id
+                if chosen_id is not None:
+                    notif_handle = by_id[chosen_id]
 
         # Reply-to: id нашей Messages, на которую отвечаем. Подходит, если в
         # том же чате (handle совпадает с тем, через который шлём).
@@ -6278,21 +6320,15 @@ def register_routes(app: Flask) -> None:
         reply_kw_tg = {}
         target_handle_id = (tg_handle.id if tg_handle is not None
                             else notif_handle.id)
-        reply_raw = request.form.get('reply_to')
-        if reply_raw:
-            try:
-                reply_id = int(reply_raw)
-            except (TypeError, ValueError):
-                reply_id = None
-            if reply_id:
-                target = db.query(Messages).filter(
-                    Messages.id == reply_id,
-                    Messages.user_id == user_id).first()
-                if target is not None and target.handle_id == target_handle_id:
-                    reply_target = target
-                    if (tg_handle is not None
-                            and target.tg_message_id is not None):
-                        reply_kw_tg['reply_to'] = target.tg_message_id
+        if reply_id:
+            target = db.query(Messages).filter(
+                Messages.id == reply_id,
+                Messages.user_id == user_id).first()
+            if target is not None and target.handle_id == target_handle_id:
+                reply_target = target
+                if (tg_handle is not None
+                        and target.tg_message_id is not None):
+                    reply_kw_tg['reply_to'] = target.tg_message_id
 
         # --- Telegram (Telethon) — текст или медиа, с reply_to ---
         if tg_handle is not None:
