@@ -184,6 +184,8 @@ def _service_enabled_for_user_id(user_id) -> bool:
 
 
 def _is_creator_user(user) -> bool:
+    if getattr(user, 'deleted_at', None) is not None:
+        return False
     if bool(getattr(user, 'is_creator', False)):
         return True
     try:
@@ -216,6 +218,7 @@ def _seed_legacy_creator_flags(db) -> None:
     rows = (db.query(User)
             .filter(func.lower(User.username).in_(
                 sorted(LEGACY_CREATOR_USERNAMES)))
+            .filter(User.deleted_at.is_(None))
             .filter(User.is_creator.isnot(True))
             .all())
     if not rows:
@@ -233,7 +236,7 @@ def _creator_user_ids(db) -> set[int]:
     filters = [User.is_creator.is_(True)]
     if configured_ids:
         filters.append(User.id.in_(configured_ids))
-    rows = db.query(User).filter(or_(*filters)).all()
+    rows = db.query(User).filter(or_(*filters), User.deleted_at.is_(None)).all()
     changed = False
     ids = set()
     for user in rows:
@@ -2270,7 +2273,7 @@ def _user_avatar_for(user):
 
 
 def _user_can_manage_users(user) -> bool:
-    if user is None:
+    if user is None or user.deleted_at is not None:
         return False
     if int(getattr(user, 'id', 0) or 0) == 1:
         return True
@@ -2742,7 +2745,7 @@ def _creator_cards(db, me_id: int) -> list[dict]:
     if configured_ids:
         filters.append(User.id.in_(configured_ids))
     users = (db.query(User)
-             .filter(or_(*filters))
+             .filter(or_(*filters), User.deleted_at.is_(None))
              .order_by(User.id.asc())
              .all())
     cards = []
@@ -2795,6 +2798,12 @@ def _synapse_partner_id(handle) -> int | None:
         return int(raw.split(':', 1)[1])
     except (TypeError, ValueError):
         return None
+
+
+def _synapse_handle_writable(db, handle) -> bool:
+    partner_id = _synapse_partner_id(handle)
+    return bool(partner_id and db.query(User.id).filter(
+        User.id == partner_id, User.deleted_at.is_(None)).first())
 
 
 def _presence_for_handles(db, owner_id: int, handles,
@@ -3012,6 +3021,13 @@ def _persist_direct_message(sender_id: int, recipient_id: int,
     from data.direct import DirectMessage
 
     def persist(write_db):
+        participants = (write_db.query(User.id, User.deleted_at)
+                        .filter(User.id.in_((sender_id, recipient_id)))
+                        .order_by(User.id.asc()).with_for_update().all())
+        if (len(participants) != 2
+                or any(deleted_at is not None
+                       for _id, deleted_at in participants)):
+            raise _DirectMediaUnavailableError('Аккаунт собеседника удалён')
         if client_send_key:
             existing = (write_db.query(Messages)
                         .filter(Messages.user_id == sender_id,
@@ -3740,6 +3756,24 @@ def register_routes(app: Flask) -> None:
     pending_empty_until = {}
 
     @app.before_request
+    def _reject_deleted_session():
+        user_id = session.get('user_id')
+        if not user_id or request.endpoint == 'static':
+            return None
+        db = get_db()
+        active = db.query(User.id).filter(
+            User.id == user_id, User.deleted_at.is_(None)).first()
+        db.rollback()
+        if active:
+            return None
+        session.clear()
+        if (request.path.startswith('/api/') or request.path.endswith('.json')
+                or request.is_json or request.headers.get('X-Requested-With')
+                == 'XMLHttpRequest'):
+            return jsonify({'error': 'unauthorized'}), 401
+        return redirect('/login')
+
+    @app.before_request
     def _limit_restricted_web_users():
         """В owner-only режиме оставляет остальным только безопасный Home."""
         user_id = session.get('user_id')
@@ -3979,6 +4013,55 @@ def register_routes(app: Flask) -> None:
         me = db.query(User).filter(User.id == session['user_id']).first()
         return render_template('profile.html', user=_mark_profile_badges(me))
 
+    @app.route('/profile/delete', methods=['POST'])
+    def profile_delete():
+        if not session.get('user_id'):
+            return redirect('/login')
+        from data.account_deletion import (anonymize_account,
+                                           purge_unreferenced_media)
+        from data import telegram_bridge
+        db = get_db()
+        me = db.get(User, session['user_id'])
+        password = request.form.get('delete_password') or ''
+        confirmation = (request.form.get('delete_confirmation') or '').strip()
+        if confirmation != 'УДАЛИТЬ' or not check_password_hash(
+                me.hashed_password, password):
+            return render_template(
+                'profile.html', user=_mark_profile_badges(me),
+                delete_error='Проверьте пароль и введите УДАЛИТЬ точно как показано.'
+            ), 400
+        user_id = me.id
+        try:
+            anonymize_account(db, me, uuid.uuid4().hex)
+            db.commit()
+        except Exception:
+            db.rollback()
+            logger.exception('Не удалось удалить аккаунт %s', user_id)
+            return render_template(
+                'profile.html', user=_mark_profile_badges(me),
+                delete_error='Не удалось удалить аккаунт. Попробуйте позже.'
+            ), 500
+        session.clear()
+        # Очистка после commit не должна отменять уже завершённое удаление.
+        try:
+            telegram_bridge.logout(user_id=user_id)
+        except Exception:
+            logger.exception('Не удалось закрыть Telegram-сессию %s', user_id)
+        session_base = os.path.join(os.getcwd(), 'db', 'tg_sessions',
+                                    f'user_{user_id}.session')
+        for suffix in ('', '-journal', '-wal', '-shm'):
+            try:
+                os.remove(session_base + suffix)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                logger.exception('Не удалось удалить Telegram-файл %s', user_id)
+        try:
+            purge_unreferenced_media(db, user_id, _media_root())
+        except Exception:
+            logger.exception('Не удалось очистить медиа аккаунта %s', user_id)
+        return redirect('/login?deleted=1')
+
     @app.route('/profile/password', methods=['POST'])
     def profile_password():
         """Смена пароля: требуется подтверждение текущего."""
@@ -4102,6 +4185,15 @@ def register_routes(app: Flask) -> None:
         partner = db.query(User).filter(User.id == user_id).first()
         if partner is None:
             return 'Not Found', 404
+        if partner.deleted_at is not None:
+            from data.direct import DirectMessage
+            previous = db.query(DirectMessage.id).filter(or_(
+                (DirectMessage.sender_id == me_id)
+                & (DirectMessage.recipient_id == user_id),
+                (DirectMessage.sender_id == user_id)
+                & (DirectMessage.recipient_id == me_id))).first()
+            if previous is None:
+                return 'Not Found', 404
         handle = _ensure_synapse_handle(db, me_id, partner)
         db.commit()
         return contact_detail(handle.contact_id)
@@ -4139,7 +4231,8 @@ def register_routes(app: Flask) -> None:
         db = get_db()
         _seed_legacy_creator_flags(db)
         me_id = session['user_id']
-        users = db.query(User).filter(User.id != me_id).order_by(User.id.asc()).all()
+        users = db.query(User).filter(
+            User.id != me_id, User.deleted_at.is_(None)).order_by(User.id.asc()).all()
         matched = []
         for user in users:
             uname = (user.username or '').lower()
@@ -4174,7 +4267,7 @@ def register_routes(app: Flask) -> None:
         if user_id == me_id:
             return jsonify({'error': 'self'}), 400
         partner = db.query(User).filter(User.id == user_id).first()
-        if partner is None:
+        if partner is None or partner.deleted_at is not None:
             return jsonify({'error': 'not_found'}), 404
 
         db.commit()  # Освободить соединение до приёма multipart с телефона.
@@ -4294,7 +4387,8 @@ def register_routes(app: Flask) -> None:
         if not _is_admin():
             abort(403)
         db = get_db()
-        users = db.query(User).order_by(User.id.asc()).all()
+        users = db.query(User).filter(
+            User.deleted_at.is_(None)).order_by(User.id.asc()).all()
         summaries = [_admin_user_card_summary(db, u) for u in users]
         return render_template('users.html', users=summaries)
 
@@ -4305,7 +4399,8 @@ def register_routes(app: Flask) -> None:
         if not _is_admin():
             abort(403)
         db = get_db()
-        users = db.query(User).order_by(User.id.asc()).all()
+        users = db.query(User).filter(
+            User.deleted_at.is_(None)).order_by(User.id.asc()).all()
         return jsonify({'users': [
             {'id': user.id, 'presence': _user_presence(user)}
             for user in users
@@ -4688,13 +4783,15 @@ def register_routes(app: Flask) -> None:
             email = request.form.get('email')
             password = request.form.get('password')
             user = db.query(User).filter(User.email == email).first()
-            if user and check_password_hash(user.hashed_password, password):
+            if (user and user.deleted_at is None
+                    and check_password_hash(user.hashed_password, password)):
                 session['user_id'] = user.id
                 session['can_manage_users'] = _user_can_manage_users(user)
                 session.permanent = True
                 return redirect('/home')
             return render_template('login.html', message="Неверный email или пароль")
-        return render_template('login.html')
+        return render_template('login.html', account_deleted=(
+            request.args.get('deleted') == '1'))
 
     @app.route('/messages')
     def messages():
@@ -5256,7 +5353,8 @@ def register_routes(app: Flask) -> None:
         db = get_db()
         _seed_legacy_creator_flags(db)
         me_id = session['user_id']
-        users = db.query(User).filter(User.id != me_id).order_by(User.id.asc()).all()
+        users = db.query(User).filter(
+            User.id != me_id, User.deleted_at.is_(None)).order_by(User.id.asc()).all()
         matched = []
         for user in users:
             uname = (user.username or '').lower()
@@ -5276,7 +5374,7 @@ def register_routes(app: Flask) -> None:
         if user_id == me_id:
             return jsonify({'error': 'self'}), 400
         partner = db.query(User).filter(User.id == user_id).first()
-        if partner is None:
+        if partner is None or partner.deleted_at is not None:
             return jsonify({'error': 'not_found'}), 404
         handle = _ensure_synapse_handle(db, me_id, partner)
         db.commit()
@@ -5377,10 +5475,12 @@ def register_routes(app: Flask) -> None:
         synapse_handle = next((h for h in m_handles
                                if h.messenger_name == SYNAPSE_MESSENGER), None)
         _tg_handle, _notif_handle = _reply_channel(m_handles)
-        can_reply = (synapse_handle is not None or _tg_handle is not None
+        synapse_writable = (synapse_handle is not None
+                            and _synapse_handle_writable(db, synapse_handle))
+        can_reply = (synapse_writable or _tg_handle is not None
                      or _notif_handle is not None)
         reply_via = ('telegram' if _tg_handle is not None
-                     else ('synapse' if synapse_handle is not None
+                     else ('synapse' if synapse_writable
                            else ('notif' if _notif_handle is not None else None)))
         is_group = any(_is_group_handle(h) for h in m_handles)
         # Тип чата нужен фронту, чтобы под канальными постами появлялась
@@ -5424,6 +5524,8 @@ def register_routes(app: Flask) -> None:
         return render_template('contacts.html', contacts=contacts, selected=contact,
                                selected_handles=selected_handles, messages=msgs,
                                can_reply=can_reply, reply_via=reply_via,
+                               account_deleted=(synapse_handle is not None
+                                                and not synapse_writable),
                                is_group=is_group, chat_type=chat_type,
                                notifications_muted=bool(contact.muted),
                                notifications_enabled=db.get(
@@ -5476,10 +5578,12 @@ def register_routes(app: Flask) -> None:
         synapse_handle = next((h for h in m_handles
                                if h.messenger_name == SYNAPSE_MESSENGER), None)
         _tg_handle, _notif_handle = _reply_channel(m_handles)
-        can_reply = (synapse_handle is not None or _tg_handle is not None
+        synapse_writable = (synapse_handle is not None
+                            and _synapse_handle_writable(db, synapse_handle))
+        can_reply = (synapse_writable or _tg_handle is not None
                      or _notif_handle is not None)
         reply_via = ('telegram' if _tg_handle is not None
-                     else ('synapse' if synapse_handle is not None
+                     else ('synapse' if synapse_writable
                            else ('notif' if _notif_handle is not None else None)))
         is_group = any(_is_group_handle(h) for h in m_handles)
         is_forum = bool(tg_chat_handle is not None
@@ -5563,6 +5667,8 @@ def register_routes(app: Flask) -> None:
                 'handles': selected_handles,
                 'can_reply': can_reply,
                 'reply_via': reply_via,
+                'account_deleted': (synapse_handle is not None
+                                    and not synapse_writable),
                 'is_group': is_group,
                 'show_authors': bool(is_group or len(selected_handles) > 1),
                 'is_forum': is_forum,
@@ -6179,7 +6285,8 @@ def register_routes(app: Flask) -> None:
                 or not any(h.messenger_name != SYNAPSE_MESSENGER
                            for h in m_handles)):
             partner_id = _synapse_partner_id(synapse_handle)
-            if partner_id is None or partner_id == user_id:
+            if (partner_id is None or partner_id == user_id
+                    or not _synapse_handle_writable(db, synapse_handle)):
                 return jsonify({'error': 'not_found'}), 404
 
             now = datetime.now()
@@ -6720,7 +6827,8 @@ def register_routes(app: Flask) -> None:
                 or not any(h.messenger_name != SYNAPSE_MESSENGER
                            for h in m_handles)):
             partner_id = _synapse_partner_id(synapse_handle)
-            if partner_id is None or partner_id == user_id:
+            if (partner_id is None or partner_id == user_id
+                    or not _synapse_handle_writable(db, synapse_handle)):
                 return jsonify({'error': 'not_found'}), 404
             from data.direct import DirectMessage
 

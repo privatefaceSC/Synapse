@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 5
-_POSTGRES_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 6
+_POSTGRES_SCHEMA_VERSION = 4
 
 
 @contextmanager
@@ -150,6 +150,8 @@ def _init_postgresql_schema(engine):
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
             "notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE")
         conn.exec_driver_sql(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP")
+        conn.exec_driver_sql(
             "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
             "tg_read_inbox_max_id BIGINT")
         _apply_postgresql_indexes(conn)
@@ -256,7 +258,8 @@ def _apply_light_migrations(engine):
                   ("about_seen_at", "DATETIME"),
                   ("last_seen_at", "DATETIME"),
                   ("notifications_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
-                  ("is_creator", "BOOLEAN")],
+                  ("is_creator", "BOOLEAN"),
+                  ("deleted_at", "DATETIME")],
         "chat_topics": [("topic_id", "BIGINT")],
         "web_push_subscriptions": [("origin", "VARCHAR")],
         "attachments": [("sticker_pack_key", "VARCHAR"),
@@ -282,11 +285,13 @@ def _apply_light_migrations(engine):
         # поэтому проставляем существующим пользователям значение по умолчанию
         # (user<id>) и навешиваем уникальный индекс отдельно.
         if conn.exec_driver_sql(
-                "SELECT 1 FROM users WHERE username IS NULL OR username = '' "
+                "SELECT 1 FROM users WHERE deleted_at IS NULL AND "
+                "(username IS NULL OR username = '') "
                 "LIMIT 1").first():
             conn.exec_driver_sql(
                 "UPDATE users SET username = 'user' || id "
-                "WHERE username IS NULL OR username = ''")
+                "WHERE deleted_at IS NULL AND "
+                "(username IS NULL OR username = '')")
         if conn.exec_driver_sql(
                 "SELECT 1 FROM users WHERE created_at IS NULL LIMIT 1").first():
             conn.exec_driver_sql(

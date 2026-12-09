@@ -4988,6 +4988,8 @@
                         </button>
                         <div class="emoji-picker" id="emoji-picker" hidden></div>
                     </form>
+                    {% elif account_deleted %}
+                    <div class="channel-notice">Аккаунт удалён. Переписка сохранена только для просмотра.</div>
                     {% elif chat_type == 'channel' %}
                     <div class="channel-notice" data-contact-id="{{ selected.id }}">
                         <div class="cn-text">
@@ -9095,6 +9097,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     function renderComposer(contact) {
         if (!contact) return '';
         if (!contact.can_reply) {
+            if (contact.account_deleted) {
+                return '<div class="channel-notice">Аккаунт удалён. Переписка сохранена только для просмотра.</div>';
+            }
             return contact.chat_type === 'channel'
                 ? renderChannelNotice(contact) : '';
         }

@@ -1822,6 +1822,11 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     notify_message_id = None
 
     def persist_message_row(db):
+        from data.users import User
+        if not db.query(User.id).filter(
+                User.id == owner, User.deleted_at.is_(None)
+                ).with_for_update().first():
+            return None
         comments_available, reply_count = _message_discussion_meta(msg)
         message = record_message(db, owner, "Telegram", chat_key, text,
                                  tg_chat_id=chat_id, author=author,
@@ -1861,6 +1866,9 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                 _ensure_attachment_stub(db, owner, message.id, kind, msg)
         finally:
             db.close()
+
+    if message is None:
+        return
 
     if (_lifecycle_token(owner) == expected_lifecycle
             and notify and notify_message_id is not None):

@@ -38,6 +38,9 @@ class User(SqlAlchemyBase):
     # менять, а статус должен оставаться привязанным к конкретному аккаунту.
     is_creator = sqlalchemy.Column(sqlalchemy.Boolean, default=False,
                                    nullable=True)
+    # Обезличенная запись остаётся только для истории сообщений у собеседников.
+    # Такой аккаунт больше не может войти или принимать новые сообщения.
+    deleted_at = sqlalchemy.Column(sqlalchemy.DateTime, nullable=True)
 
 
 class Messages(SqlAlchemyBase):

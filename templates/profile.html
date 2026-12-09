@@ -44,6 +44,8 @@
         font-size: 14px;
     }
     .profile-shell button[type="submit"]:hover { background: #1d4ed8; }
+    .profile-shell .delete-account-button { background: #b91c1c; }
+    .profile-shell .delete-account-button:hover { background: #991b1b; }
     .profile-shell .hint {
         font-size: 12px; color: #94a3b8; margin-top: 4px;
     }
@@ -137,6 +139,23 @@
                    autocomplete="new-password" minlength="4" required>
 
             <button type="submit">Сохранить пароль</button>
+        </form>
+    </div>
+
+    <div class="card-soft" style="margin-top: 16px;">
+        <h4>Удаление аккаунта</h4>
+        <p>Личные данные, подключённые устройства, Telegram-подключение и ваши копии сообщений будут удалены. Переписка останется у собеседников с именем «Удалённый пользователь». Это действие нельзя отменить.</p>
+        {% if delete_error %}
+        <div class="alert alert-error" role="alert">{{ delete_error }}</div>
+        {% endif %}
+        <form method="post" action="/profile/delete" autocomplete="off">
+            <label for="delete_password">Текущий пароль</label>
+            <input type="password" id="delete_password" name="delete_password"
+                   autocomplete="current-password" required>
+            <label for="delete_confirmation">Для подтверждения напишите УДАЛИТЬ</label>
+            <input type="text" id="delete_confirmation" name="delete_confirmation"
+                   spellcheck="false" required>
+            <button type="submit" class="delete-account-button">Удалить аккаунт</button>
         </form>
     </div>
 </div>
