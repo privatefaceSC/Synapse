@@ -21,6 +21,7 @@ db/*.backup-*
 # Telethon-сессия Telegram (полный доступ к аккаунту — НИКОГДА в репо)
 db/*.session
 db/*.session-journal
+db/tg_sessions/
 tg.session*
 
 # Локальные секреты Telegram (api_id / api_hash) — НИКОГДА в репо

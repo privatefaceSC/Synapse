@@ -4057,6 +4057,13 @@ def register_routes(app: Flask) -> None:
             except OSError:
                 logger.exception('Не удалось удалить Telegram-файл %s', user_id)
         try:
+            os.remove(os.path.join(os.getcwd(), 'db', 'tg_sessions',
+                                   f'user_{user_id}.connected'))
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.exception('Не удалось удалить отметку Telegram %s', user_id)
+        try:
             purge_unreferenced_media(db, user_id, _media_root())
         except Exception:
             logger.exception('Не удалось очистить медиа аккаунта %s', user_id)
@@ -5194,6 +5201,7 @@ def register_routes(app: Flask) -> None:
         if not session.get('user_id'):
             return redirect('/login')
         from data.contacts import Contact, consolidate_android_group_contacts
+        from data import telegram_bridge
         db = get_db()
         user_id = session['user_id']
         archive_mode = _archive_mode_from_request()
@@ -5211,6 +5219,7 @@ def register_routes(app: Flask) -> None:
         return render_template('contacts.html', contacts=contacts,
                                selected=None, selected_handles=[],
                                messages=None, archive_mode=archive_mode,
+                               telegram_connected=telegram_bridge.connected_session(user_id),
                                notifications_enabled=db.get(
                                    User, user_id).notifications_enabled,
                                creator_mode=creator_mode,
@@ -5223,6 +5232,7 @@ def register_routes(app: Flask) -> None:
         if not session.get('user_id'):
             return jsonify({'error': 'unauthorized'}), 401
         from data.contacts import Contact
+        from data import telegram_bridge
         db = get_db()
         user_id = session['user_id']
         archive_mode = _archive_mode_from_request()
@@ -5235,7 +5245,8 @@ def register_routes(app: Flask) -> None:
         contacts = _filter_discussion_contacts(db, contacts)
         contacts = _filter_archived_contacts(contacts, archive_mode)
         _enrich_with_last_message(db, contacts)
-        return jsonify({'notifications_enabled': db.get(
+        return jsonify({'telegram_connected': telegram_bridge.connected_session(user_id),
+                        'notifications_enabled': db.get(
             User, user_id).notifications_enabled, 'contacts': [
             {
                 'id': c.id,
@@ -5423,6 +5434,7 @@ def register_routes(app: Flask) -> None:
         from data.contacts import (Contact, MessengerHandle,
                                    consolidate_android_group_contacts)
         from data.matching import display_author
+        from data import telegram_bridge
         db = get_db()
         user_id = session['user_id']
         archive_mode = _archive_mode_from_request()
@@ -5526,6 +5538,7 @@ def register_routes(app: Flask) -> None:
                                can_reply=can_reply, reply_via=reply_via,
                                account_deleted=(synapse_handle is not None
                                                 and not synapse_writable),
+                               telegram_connected=telegram_bridge.connected_session(user_id),
                                is_group=is_group, chat_type=chat_type,
                                notifications_muted=bool(contact.muted),
                                notifications_enabled=db.get(

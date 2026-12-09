@@ -272,6 +272,37 @@ def _session_path(user_id=None):
     return os.path.join(session_dir, f"user_{user_id}")
 
 
+def _connected_marker_path(user_id=None):
+    return _session_path(user_id) + ".connected"
+
+
+def connected_session(user_id=None) -> bool:
+    """Общая для WSGI workers отметка успешной авторизации Telegram."""
+    return is_configured() and os.path.isfile(_connected_marker_path(user_id))
+
+
+def _mark_connected(user_id):
+    marker = _connected_marker_path(user_id)
+    if os.path.isfile(marker):
+        return
+    try:
+        with open(marker, "xb"):
+            pass
+    except FileExistsError:
+        pass
+    except OSError:
+        logger.exception("Cannot mark Telegram connection for user_id=%s", user_id)
+
+
+def _clear_connected_marker(user_id):
+    try:
+        os.remove(_connected_marker_path(user_id))
+    except FileNotFoundError:
+        pass
+    except OSError:
+        logger.exception("Cannot clear Telegram connection for user_id=%s", user_id)
+
+
 def _sent_code_hint(sent) -> str:
     code_type = getattr(getattr(sent, "type", None), "__class__", type(None)).__name__
     next_type = getattr(getattr(sent, "next_type", None), "__class__", type(None)).__name__
@@ -4955,6 +4986,7 @@ async def _activate(user_id=None, client=None):
     expected_lifecycle = _lifecycle_token(owner)
     if client is None:
         client = await _get_client(owner)
+    _mark_connected(owner)
     await _register_handler(owner, client=client)
     if _lifecycle_token(owner) != expected_lifecycle:
         return
@@ -5048,6 +5080,7 @@ async def _refresh_status(user_id=None):
             await _activate(owner, client=client)
         else:
             state["authorized"] = False
+            _clear_connected_marker(owner)
     return state
 
 
@@ -5601,6 +5634,7 @@ async def _logout(user_id=None):
         _skip_chat_ids = set()
         _dialog_folder_refresh_at.pop(owner, None)
         state.update(dict(_STATE_TEMPLATE))
+        _clear_connected_marker(owner)
         if owner == _owner_user_id():
             _state.update(dict(_STATE_TEMPLATE))
 

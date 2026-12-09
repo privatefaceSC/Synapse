@@ -4535,6 +4535,7 @@
                  data-notifications-enabled="{{ '1' if notifications_enabled else '0' }}"
                  data-archive-mode="{{ '1' if archive_mode else '0' }}"
                  data-creator-mode="{{ '1' if creator_mode else '0' }}"
+                 data-telegram-connected="{{ '1' if telegram_connected else '0' }}"
                  data-user-id="{{ session.get('user_id', '') }}">
                 {% if creator_mode %}
                 <div class="creator-suggestions" data-creator-suggestions>
@@ -4634,6 +4635,8 @@
                     <div class="empty-state p-4">
                         {% if archive_mode %}
                             В архиве пока пусто.
+                        {% elif telegram_connected %}
+                            Контактов пока нет. Выберите Telegram выше и нажмите «+», чтобы найти @username.
                         {% else %}
                             Контактов пока нет. Пришлите первое уведомление с устройства.
                         {% endif %}
@@ -6416,11 +6419,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 creatorsHtml +
                 '<div class="empty-state p-4">' +
                 (archiveMode ? 'В архиве пока пусто.'
+                             : list.dataset.telegramConnected === '1'
+                               ? 'Контактов пока нет. Выберите Telegram выше и нажмите «+», чтобы найти @username.'
                              : 'Контактов пока нет. Пришлите первое уведомление с устройства.') +
                 '</div>';
             if (window.__skillwoodDrafts) {
                 window.__skillwoodDrafts.applyToContactList(list);
             }
+            if (window._refreshFolders) window._refreshFolders();
             return;
         }
         const rowsHtml = contacts.map(c => {
@@ -6500,6 +6506,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
             const data = await r.json();
             contactsPollFailures = 0;
+            if (typeof data.telegram_connected === 'boolean') {
+                const connected = data.telegram_connected ? '1' : '0';
+                if (list.dataset.telegramConnected !== connected) {
+                    list.dataset.telegramConnected = connected;
+                    if (window._refreshFolders) window._refreshFolders();
+                }
+            }
             if (typeof data.notifications_enabled === 'boolean') {
                 if (window.synapseApplyNotificationPreference) {
                     window.synapseApplyNotificationPreference(
@@ -9867,6 +9880,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function collectMessengers() {
         const set = new Set(['Synapse']);
+        if (list.dataset.telegramConnected === '1') set.add('Telegram');
         list.querySelectorAll('.contact-row-wrap').forEach(function(w) {
             (w.dataset.messengers || '').split(',').forEach(function(m) {
                 m = m.trim();
