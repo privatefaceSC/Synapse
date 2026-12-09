@@ -47,6 +47,9 @@ class MessengerHandle(SqlAlchemyBase):
     # Telegram chat_id (peer) — заполняется мостом, нужен для отправки
     # ответов из веб-панели. У не-Telegram личностей остаётся NULL.
     tg_chat_id = sqlalchemy.Column(sqlalchemy.BigInteger, nullable=True)
+    # Telegram read cursor from another client; kept per handle so reading
+    # Telegram does not clear MAX/Synapse unread messages in a merged contact.
+    tg_read_inbox_max_id = sqlalchemy.Column(sqlalchemy.BigInteger, nullable=True)
     # Тип Telegram-чата: 'private' / 'group' / 'channel'.
     tg_chat_type = sqlalchemy.Column(sqlalchemy.String, nullable=True)
     # True — Telegram-форум (одна супергруппа с множеством «тем-разделов»).

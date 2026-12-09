@@ -10745,9 +10745,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         switch (code) {
             case 'no_active_notification':
             case 'no_cached_reply':
-                return 'сейчас на планшете нет рабочей кнопки «Ответить» '
-                     + 'для этого чата. Не смахивайте уведомление MAX; '
-                     + 'после нового сообщения канал восстановится.';
+                return 'на планшете нет уведомления этого чата с кнопкой '
+                     + '«Ответить». Когда чат открыт в MAX, уведомление '
+                     + 'может исчезнуть. Дождитесь нового уведомления '
+                     + 'и не открывайте чат на планшете до отправки.';
             case 'pending_intent_dead':
             case 'pending_intent_canceled':
                 return 'мессенджер закрыл канал ответа (был перезапущен). '

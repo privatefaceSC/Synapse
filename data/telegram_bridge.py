@@ -2329,6 +2329,7 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
     saved = 0
     seen_dialogs = 0
     archive_states = []
+    read_positions = {}
     known_mute_ids = set()
     muted_ids = set()
     async for dialog in client.iter_dialogs(limit=dialog_limit):
@@ -2355,6 +2356,10 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
             continue
         if only_chat_ids is not None and chat_id not in only_chat_ids:
             continue
+        read_max = getattr(getattr(dialog, "dialog", None),
+                           "read_inbox_max_id", None)
+        if read_max is not None:
+            read_positions[chat_id] = int(read_max)
         if chat_id in _skip_chat_ids:
             continue
         _ensure_discussion_groups_loaded()
@@ -2478,6 +2483,8 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
         await asyncio.to_thread(
             _apply_telegram_mute_cache, owner,
             known_mute_ids, muted_ids)
+        await asyncio.to_thread(
+            _remember_telegram_inbox_reads, owner, read_positions)
     return saved
 
 
@@ -2488,6 +2495,7 @@ async def _probe_live_dialog_gaps(user_id=None):
     if not await client.is_user_authorized():
         return {}, {}
     remote = {}
+    read_positions = {}
     async for dialog in client.iter_dialogs(limit=_RECENT_SYNC_DIALOG_LIMIT):
         try:
             chat_id = int(dialog.id)
@@ -2497,6 +2505,12 @@ async def _probe_live_dialog_gaps(user_id=None):
         if chat_id in _skip_chat_ids:
             continue
         remote[chat_id] = latest_id
+        read_max = getattr(getattr(dialog, "dialog", None),
+                           "read_inbox_max_id", None)
+        if read_max is not None:
+            read_positions[chat_id] = int(read_max)
+    await asyncio.to_thread(
+        _remember_telegram_inbox_reads, owner, read_positions)
     local = await asyncio.to_thread(
         _telegram_latest_message_ids, owner, remote.keys())
     return ({chat_id: remote_id for chat_id, remote_id in remote.items()
@@ -2770,6 +2784,18 @@ async def _register_handler_unlocked(user_id=None, client=None,
             await _handle_read_outbox(update, user_id=owner)
         except Exception as exc:  # noqa: BLE001
             state["error"] = f"read_outbox: {exc}"
+
+    from telethon.tl.types import (UpdateReadHistoryInbox,
+                                    UpdateReadChannelInbox)
+
+    @client.on(events.Raw([UpdateReadHistoryInbox, UpdateReadChannelInbox]))
+    async def _on_read_inbox(update):
+        if _lifecycle_token(owner) != registration_token:
+            return
+        try:
+            await _handle_read_inbox(update, user_id=owner)
+        except Exception as exc:  # noqa: BLE001
+            state["error"] = f"read_inbox: {exc}"
 
     # Удаление сообщений собеседником или мной с другого устройства.
     # У нас в БД сообщение не сносится, а помечается deleted_at — в ленте
@@ -3056,6 +3082,58 @@ async def _handle_edited(event, user_id=None):
         db.commit()
     finally:
         db.close()
+
+
+def _remember_telegram_inbox_reads(user_id, positions):
+    """Store monotonic Telegram inbox cursors without affecting other apps."""
+    from data import db_sessions
+    from data.contacts import MessengerHandle
+
+    valid = {int(chat_id): int(max_id) for chat_id, max_id in positions.items()
+             if chat_id is not None and max_id is not None}
+    if not valid:
+        return 0
+    db = db_sessions.create_session()
+    try:
+        handles = (db.query(MessengerHandle)
+                   .filter(MessengerHandle.user_id == _normalize_user_id(user_id),
+                           MessengerHandle.messenger_name == "Telegram",
+                           MessengerHandle.tg_chat_id.in_(valid)).all())
+        changed = 0
+        for handle in handles:
+            value = valid[int(handle.tg_chat_id)]
+            if (handle.tg_read_inbox_max_id is None
+                    or value > handle.tg_read_inbox_max_id):
+                handle.tg_read_inbox_max_id = value
+                changed += 1
+        if changed:
+            db.commit()
+        return changed
+    finally:
+        db.close()
+
+
+async def _handle_read_inbox(update, user_id=None):
+    """Apply Telegram reads made on another client to local unread badges."""
+    if getattr(update, "top_msg_id", None):
+        # A topic-specific cursor must not clear the whole dialog.
+        return
+    chat_id = None
+    peer = getattr(update, "peer", None)
+    if peer is not None:
+        from telethon import utils
+        try:
+            chat_id = utils.get_peer_id(peer)
+        except Exception:  # noqa: BLE001
+            pass
+    if chat_id is None and getattr(update, "channel_id", None) is not None:
+        chat_id = -1000000000000 - int(update.channel_id)
+    max_id = getattr(update, "max_id", None)
+    if chat_id is None or max_id is None:
+        return
+    await asyncio.to_thread(
+        _remember_telegram_inbox_reads,
+        _normalize_user_id(user_id), {int(chat_id): int(max_id)})
 
 
 async def _handle_read_outbox(update, user_id=None):

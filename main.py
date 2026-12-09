@@ -115,6 +115,7 @@ _DEVICE_AUTH_CACHE_SECONDS = 60
 _ANDROID_EMPTY_QUEUE_RECHECK_SECONDS = 5
 _NOTIFICATION_REPLY_MAX_AGE_SECONDS = 180
 _NOTIFICATION_REPLY_RETRY_SECONDS = 12
+_NOTIFICATION_REPLY_MISSING_ACTION_GRACE_SECONDS = 45
 _RETRYABLE_NOTIFICATION_REPLY_ERRORS = {
     'no_active_notification',
     'no_cached_reply',
@@ -609,6 +610,7 @@ def _enrich_with_last_message(db, contacts):
                         Messages.outgoing.is_(False)))
             .filter(or_(Contact.last_read_at.is_(None),
                         Messages.created_at > Contact.last_read_at))
+            .filter(_telegram_inbox_not_read_filter())
             .group_by(MessengerHandle.contact_id)
             .all()
         )
@@ -628,6 +630,15 @@ def _enrich_with_last_message(db, contacts):
         reverse=True,
     )
     return contacts
+
+
+def _telegram_inbox_not_read_filter():
+    from data.contacts import MessengerHandle
+
+    return or_(MessengerHandle.messenger_name != 'Telegram',
+               MessengerHandle.tg_read_inbox_max_id.is_(None),
+               Messages.tg_message_id.is_(None),
+               Messages.tg_message_id > MessengerHandle.tg_read_inbox_max_id)
 
 
 def _home_unread_summary(db, user_id: int) -> dict:
@@ -657,6 +668,7 @@ def _home_unread_summary(db, user_id: int) -> dict:
                     Messages.outgoing.is_(False)))
         .filter(or_(Contact.last_read_at.is_(None),
                     Messages.created_at > Contact.last_read_at))
+        .filter(_telegram_inbox_not_read_filter())
         .group_by(MessengerHandle.contact_id)
         .all()
     )
@@ -7088,6 +7100,11 @@ def register_routes(app: Flask) -> None:
                 for m in items:
                     if m.outgoing:
                         continue
+                    if (tg_handle.tg_read_inbox_max_id is not None
+                            and m.tg_message_id is not None
+                            and m.tg_message_id
+                            <= tg_handle.tg_read_inbox_max_id):
+                        continue
                     if last_read is None or (m.created_at
                                               and m.created_at > last_read):
                         unread += 1
@@ -9068,8 +9085,13 @@ def register_routes(app: Flask) -> None:
                 pr.created_at
                 + timedelta(seconds=_NOTIFICATION_REPLY_MAX_AGE_SECONDS)
             )
+            missing_action_deadline = (
+                pr.created_at + timedelta(
+                    seconds=_NOTIFICATION_REPLY_MISSING_ACTION_GRACE_SECONDS))
             if (error in _RETRYABLE_NOTIFICATION_REPLY_ERRORS
-                    and now < retry_deadline):
+                    and now < retry_deadline
+                    and (error != 'no_cached_reply'
+                         or now < missing_action_deadline)):
                 claimed = (db.query(PendingReply)
                            .filter(PendingReply.id == pr.id,
                                    PendingReply.user_id == device.user_id,

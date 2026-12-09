@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 4
-_POSTGRES_SCHEMA_VERSION = 2
+_SCHEMA_VERSION = 5
+_POSTGRES_SCHEMA_VERSION = 3
 
 
 @contextmanager
@@ -149,6 +149,9 @@ def _init_postgresql_schema(engine):
         conn.exec_driver_sql(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS "
             "notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE")
+        conn.exec_driver_sql(
+            "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
+            "tg_read_inbox_max_id BIGINT")
         _apply_postgresql_indexes(conn)
         conn.exec_driver_sql("DELETE FROM synapse_schema_version")
         conn.execute(sa.text(
@@ -210,6 +213,7 @@ def _apply_light_migrations(engine):
     Только аддитивные изменения, данные не трогаются."""
     wanted = {
         "messenger_handles": [("tg_chat_id", "BIGINT"),
+                              ("tg_read_inbox_max_id", "BIGINT"),
                               ("tg_chat_type", "VARCHAR"),
                               ("package_name", "VARCHAR"),
                               ("tg_is_forum", "BOOLEAN"),
