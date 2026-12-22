@@ -113,6 +113,7 @@ _DEVICE_HEARTBEAT_WRITE_INTERVAL_SECONDS = 60
 _DEVICE_HEARTBEAT_BUSY_TIMEOUT_MS = 100
 _DEVICE_AUTH_CACHE_SECONDS = 60
 _ANDROID_EMPTY_QUEUE_RECHECK_SECONDS = 5
+_MESSAGE_SEARCH_PAGE_SIZE = 4096
 _NOTIFICATION_REPLY_MAX_AGE_SECONDS = 180
 _NOTIFICATION_REPLY_RETRY_SECONDS = 12
 _NOTIFICATION_REPLY_MISSING_ACTION_GRACE_SECONDS = 45
@@ -5293,7 +5294,19 @@ def register_routes(app: Flask) -> None:
         db = get_db()
         user_id = session['user_id']
         archive_mode = _archive_mode_from_request()
-        _sync_direct_messages_to_contacts(db, user_id)
+        paged = request.args.get('paged') == '1'
+        before = request.args.get('before', type=int) if paged else None
+        cursor = None
+        if before is not None:
+            if not 0 < before <= 2**63 - 1:
+                return jsonify({'error': 'bad_cursor'}), 400
+            cursor = (db.query(Messages.created_at, Messages.id)
+                      .filter(Messages.id == before, Messages.user_id == user_id)
+                      .first())
+            if cursor is None:
+                return jsonify({'error': 'bad_cursor'}), 400
+        else:
+            _sync_direct_messages_to_contacts(db, user_id)
 
         contacts = db.query(Contact).filter(Contact.user_id == user_id).all()
         contacts = _filter_discussion_contacts(db, contacts)
@@ -5304,7 +5317,8 @@ def register_routes(app: Flask) -> None:
 
         visible_contact_ids = set(contact_by_id)
         if visible_contact_ids:
-            handle_rows = (db.query(MessengerHandle)
+            handle_rows = (db.query(MessengerHandle.id, MessengerHandle.contact_id,
+                                    MessengerHandle.messenger_name)
                            .filter(MessengerHandle.user_id == user_id,
                                    MessengerHandle.contact_id.in_(
                                        visible_contact_ids))
@@ -5317,15 +5331,32 @@ def register_routes(app: Flask) -> None:
         }
         matches = []
         matched_in_msg = set()
+        next_before = None
         if handle_to_meta:
-            msgs = (db.query(Messages)
-                    .filter(Messages.handle_id.in_(list(handle_to_meta.keys())))
+            # Тексты зашифрованы. Не материализуем всю историю и не
+            # расшифровываем HTML и подписи для поиска по обычному тексту.
+            # Между страницами единственный WSGI-процесс может обслужить
+            # очередь планшета. Старые вкладки сохраняют однократный поиск.
+            msgs = (db.query(Messages.id, Messages.handle_id, Messages.text,
+                             Messages.time)
+                    .filter(Messages.user_id == user_id,
+                            Messages.handle_id.in_(handle_to_meta),
+                            Messages.deleted_at.is_(None))
                     .order_by(Messages.created_at.desc().nullslast(),
-                              Messages.id.desc())
-                    .all())
-            for m in msgs:
-                if len(matches) >= 30:
-                    break
+                              Messages.id.desc()))
+            if cursor is not None:
+                if cursor.created_at is None:
+                    msgs = msgs.filter(Messages.created_at.is_(None), Messages.id < cursor.id)
+                else:
+                    from sqlalchemy import tuple_
+                    msgs = msgs.filter(or_(
+                        tuple_(Messages.created_at, Messages.id) < (cursor.created_at, cursor.id),
+                        Messages.created_at.is_(None)))
+            if paged:
+                msgs = msgs.limit(_MESSAGE_SEARCH_PAGE_SIZE)
+            for position, m in enumerate(msgs.yield_per(256), start=1):
+                if paged and position == _MESSAGE_SEARCH_PAGE_SIZE:
+                    next_before = m.id
                 meta = handle_to_meta.get(m.handle_id)
                 if meta is None:
                     continue
@@ -5351,10 +5382,16 @@ def register_routes(app: Flask) -> None:
                     'snippet': snippet,
                     'time': m.time,
                 })
-        return jsonify({
+                if len(matches) >= 30:
+                    next_before = None
+                    break
+        result = {
             'contact_ids': sorted(matched_by_name | matched_in_msg),
             'matches': matches,
-        })
+        }
+        if next_before is not None:
+            result['next_before'] = next_before
+        return jsonify(result)
 
     @app.route('/contacts/synapse/users/search.json')
     def contacts_synapse_users_search():

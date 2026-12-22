@@ -13626,6 +13626,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     let token = 0;
     let debounce = null;
     let newChatMode = null;
+    let messageSearch = null;
+
+    function cancelMessageSearch() {
+        clearTimeout(debounce);
+        if (messageSearch) {
+            messageSearch.abort();
+            messageSearch = null;
+        }
+        ++token;
+    }
 
     function activeNewChatSource() {
         const active = document.querySelector('#messenger-folders .mf-btn.active');
@@ -13847,26 +13857,51 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         query = q;
         if (!q) { serverIds = null; closeResults(); applyFilter(); return; }
         const my = ++token;
+        const controller = new AbortController();
+        messageSearch = controller;
         try {
-            const r = await fetch(
-                '/contacts/search.json?q=' + encodeURIComponent(q)
-                + (archiveMode ? '&archived=1' : ''),
-                {credentials: 'same-origin'});
-            if (my !== token) return;
-            if (r.ok) {
+            const base = '/contacts/search.json?q=' + encodeURIComponent(q)
+                       + '&paged=1' + (archiveMode ? '&archived=1' : '');
+            const matches = [];
+            let before = null;
+            serverIds = new Set();
+            do {
+                const r = await fetch(base + (before ? '&before=' + before : ''),
+                    {credentials: 'same-origin', signal: controller.signal});
+                if (my !== token) return;
+                if (!r.ok) throw new Error('search_failed');
                 const data = await r.json();
-                serverIds = new Set(data.contact_ids || []);
-                renderResults(data.matches || [], q);
+                if (my !== token) return;
+                for (const id of data.contact_ids || []) serverIds.add(id);
+                const previous = matches.length;
+                matches.push(...(data.matches || []).slice(0, 30 - matches.length));
+                before = data.next_before;
+                if (!matches.length && before && resultsBox) {
+                    resultsBox.innerHTML = '<div class="sr-empty">Ищу в старых сообщениях…</div>';
+                    resultsBox.classList.add('open');
+                } else if (matches.length !== previous || !previous) {
+                    renderResults(matches, q);
+                }
+                applyFilter();
+            } while (before && matches.length < 30);
+        } catch (e) {
+            if (my === token && resultsBox) {
+                resultsBox.innerHTML =
+                    '<div class="sr-empty">Не удалось завершить поиск по сообщениям.</div>';
+                resultsBox.classList.add('open');
             }
-        } catch (e) { /* остаётся клиентская фильтрация */ }
-        if (my === token) applyFilter();
+        }
+        finally {
+            if (messageSearch === controller) messageSearch = null;
+        }
     }
 
     input.addEventListener('input', function() {
+        cancelMessageSearch();
         query = input.value.trim().toLowerCase();
+        serverIds = null;
         applyFilter();
-        if (!query && !newChatMode) closeResults();
-        clearTimeout(debounce);
+        if (!newChatMode) closeResults();
         debounce = setTimeout(runSearch, 250);
     });
 
@@ -13876,6 +13911,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             e.stopPropagation();
             const source = activeNewChatSource();
             if (!source) return;
+            cancelMessageSearch();
             newChatMode = newChatMode === source ? null : source;
             newChatBtn.classList.toggle('active', !!newChatMode);
             input.value = '';
@@ -13900,6 +13936,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         resultsBox.addEventListener('click', (e) => {
             const row = e.target.closest('.search-result');
             if (!row) return;
+            cancelMessageSearch();
             if (row.classList.contains('synapse-user-result')) {
                 const uid = row.dataset.userId;
                 if (!uid) return;
@@ -13988,10 +14025,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!resultsBox) return;
         if (resultsBox.contains(e.target) || e.target === input
                 || e.target === newChatBtn) return;
+        cancelMessageSearch();
         closeResults();
     });
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeResults();
+        if (e.key === 'Escape') {
+            cancelMessageSearch();
+            closeResults();
+        }
     });
     window.syncContactNewChatButton();
 

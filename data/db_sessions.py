@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 7
-_POSTGRES_SCHEMA_VERSION = 5
+_SCHEMA_VERSION = 8
+_POSTGRES_SCHEMA_VERSION = 6
 
 
 @contextmanager
@@ -170,15 +170,19 @@ def _init_postgresql_schema(engine):
 def _apply_postgresql_indexes(conn):
     # Индексы горячих запросов совпадают с SQLite-вариантом ниже.
     # users.username уже имеет UNIQUE из модели.
-    for statement in _hot_index_statements()[1:]:
+    for statement in _hot_index_statements(postgresql=True)[1:]:
         conn.exec_driver_sql(statement)
 
 
-def _hot_index_statements():
+def _hot_index_statements(*, postgresql=False):
+    # При DESC PostgreSQL по умолчанию ставит NULL в начало, SQLite — в конец.
+    recent_order = "created_at DESC NULLS LAST" if postgresql else "created_at DESC"
     return (
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username ON users(username)",
         "CREATE INDEX IF NOT EXISTS ix_messages_handle_created_id "
         "ON messages(handle_id, created_at DESC, id DESC)",
+        "CREATE INDEX IF NOT EXISTS ix_messages_search_recent "
+        f"ON messages(user_id, {recent_order}, id DESC) WHERE deleted_at IS NULL",
         "CREATE INDEX IF NOT EXISTS ix_messages_user_tg_handle "
         "ON messages(user_id, tg_message_id, handle_id)",
         "CREATE INDEX IF NOT EXISTS ix_messages_notification_dedup "
