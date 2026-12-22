@@ -10763,8 +10763,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     function explainReplyError(code) {
         switch (code) {
             case 'notification_missing':
-                return 'в шторке планшета сейчас нет уведомления этого чата. '
+                return 'на планшете нет уведомления этого чата, и кнопка ответа не сохранилась. '
                      + 'Для ответа нужно новое входящее уведомление с кнопкой «Ответить».';
+            case 'reply_action_expired':
+                return 'MAX отозвал сохранённую кнопку ответа. Дождитесь нового сообщения в этом чате.';
             case 'ambiguous_notification':
                 return 'несколько уведомлений подходят под этот чат. '
                      + 'Synapse остановил отправку, чтобы не ошибиться адресатом.';
