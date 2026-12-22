@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 6
-_POSTGRES_SCHEMA_VERSION = 4
+_SCHEMA_VERSION = 7
+_POSTGRES_SCHEMA_VERSION = 5
 
 
 @contextmanager
@@ -154,6 +154,12 @@ def _init_postgresql_schema(engine):
         conn.exec_driver_sql(
             "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
             "tg_read_inbox_max_id BIGINT")
+        conn.exec_driver_sql(
+            "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
+            "android_chat_id VARCHAR(64)")
+        conn.exec_driver_sql(
+            "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
+            "android_device_id INTEGER")
         _apply_postgresql_indexes(conn)
         conn.exec_driver_sql("DELETE FROM synapse_schema_version")
         conn.execute(sa.text(
@@ -186,6 +192,9 @@ def _hot_index_statements():
         "CREATE INDEX IF NOT EXISTS ix_handles_contact ON messenger_handles(contact_id)",
         "CREATE INDEX IF NOT EXISTS ix_handles_telegram_lookup "
         "ON messenger_handles(user_id, messenger_name, tg_chat_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_handles_android_chat "
+        "ON messenger_handles(user_id, package_name, android_chat_id) "
+        "WHERE android_chat_id IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS ix_direct_messages_sender_created "
         "ON direct_messages(sender_id, created_at)",
         "CREATE INDEX IF NOT EXISTS ix_direct_messages_recipient_created "
@@ -216,6 +225,8 @@ def _apply_light_migrations(engine):
     wanted = {
         "messenger_handles": [("tg_chat_id", "BIGINT"),
                               ("tg_read_inbox_max_id", "BIGINT"),
+                              ("android_chat_id", "VARCHAR(64)"),
+                              ("android_device_id", "INTEGER"),
                               ("tg_chat_type", "VARCHAR"),
                               ("package_name", "VARCHAR"),
                               ("tg_is_forum", "BOOLEAN"),

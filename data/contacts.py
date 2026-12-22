@@ -64,6 +64,10 @@ class MessengerHandle(SqlAlchemyBase):
     # чтобы Android-клиент мог найти соответствующее уведомление в шторке
     # и ответить через RemoteInput. У Telegram-личностей не используется.
     package_name = sqlalchemy.Column(sqlalchemy.String, nullable=True)
+    # Отпечаток shortcutId MAX в профиле Android. Только устройство, которое
+    # прислало уведомление, может воспользоваться его PendingIntent.
+    android_chat_id = sqlalchemy.Column(sqlalchemy.String(64), nullable=True)
+    android_device_id = sqlalchemy.Column(sqlalchemy.Integer, nullable=True)
     # True — групповой чат, который пришёл из Android Notification Listener
     # (Max/VK/WhatsApp). Telegram по-прежнему хранит тип в tg_chat_type.
     is_group = sqlalchemy.Column(sqlalchemy.Boolean, nullable=True, default=False)
@@ -112,6 +116,8 @@ def _consolidate_android_group_contact(db, user_id, messenger_name, group_name):
     def matches_group(handle):
         if messenger_name is not None and handle.messenger_name != messenger_name:
             return False
+        if handle.android_chat_id:
+            return bool(handle.is_group) and handle.sender_raw == group_name
         parsed = split_group_sender(handle.sender_raw)
         old_style_group = parsed is not None and parsed[0] == group_name
         exact_group_label = (
@@ -197,6 +203,8 @@ def consolidate_android_group_contacts(db, user_id: int):
         exact_senders.add((handle.messenger_name, sender))
         if bool(handle.is_group):
             group_keys.add((handle.messenger_name, sender))
+        if handle.android_chat_id:
+            continue
         parsed = split_group_sender(sender)
         if parsed is not None:
             prefix, _member = parsed
@@ -218,10 +226,89 @@ def consolidate_android_group_contacts(db, user_id: int):
     return stats
 
 
+def lock_android_routes(db, user_id):
+    # Текст и фото одного уведомления могут прийти разным WSGI-процессам
+    # одновременно. Блокировка живёт до конца транзакции конкретного владельца.
+    if db.get_bind().dialect.name == 'postgresql':
+        db.execute(sqlalchemy.text('SELECT pg_advisory_xact_lock(58342, :uid)'),
+                   {'uid': user_id})
+
+
+def _android_chat_handle(db, user_id, messenger_name, sender_raw,
+                         package_name, is_group, chat_id, device_id, receipt_key):
+    """У MAX один shortcut на чат, даже при смене названия или автора."""
+    from .matching import normalize
+    from .users import Messages
+
+    owned = db.query(MessengerHandle).filter_by(user_id=user_id)
+    route = owned.filter_by(package_name=package_name, android_chat_id=chat_id)
+    handle = route.first()
+    if handle is None:
+        lock_android_routes(db, user_id)
+        handle = route.first()
+    if handle is not None:
+        handle.android_device_id = device_id
+        return handle
+
+    # При восстановлении /add и регистрация уведомлений могут прийти в
+    # любом порядке. Точное совпадение квитанции важнее старого названия.
+    if receipt_key:
+        prior = (owned.join(Messages, Messages.handle_id == MessengerHandle.id)
+                 .filter(MessengerHandle.package_name == package_name,
+                         Messages.user_id == user_id, Messages.outgoing.is_(False),
+                         Messages.notification_dedup_key == receipt_key)
+                 .limit(2).all())
+        if len(prior) == 1:
+            handle = prior[0]
+            if not handle.android_chat_id:
+                handle.android_chat_id = chat_id
+                handle.android_device_id = device_id
+            return handle
+
+    # Совместимость с переписками до появления shortcutId. Однажды
+    # установленную привязку нельзя заменить совпадением имён.
+    same_app = owned.filter_by(messenger_name=messenger_name)
+    legacy = same_app.filter_by(sender_raw=sender_raw).first()
+    if (legacy is not None and not legacy.android_chat_id
+            and legacy.package_name in (None, package_name)
+            and (legacy.is_group is None or bool(legacy.is_group) == bool(is_group))):
+        legacy.package_name = package_name
+        legacy.is_group = is_group
+        legacy.android_chat_id = chat_id
+        legacy.android_device_id = device_id
+        return legacy
+
+    # sender_raw имеет старое ограничение уникальности. Две одноимённые
+    # беседы должны получить разные контакты, в том числе при наличии «:».
+    label = sender_raw
+    number = 1
+    while legacy is not None:
+        number += 1
+        label = f'{sender_raw} ({number})'
+        legacy = same_app.filter_by(sender_raw=label).first()
+    contact = Contact(user_id=user_id, display_name=label)
+    db.add(contact)
+    db.flush()
+    handle = MessengerHandle(
+        user_id=user_id, contact_id=contact.id, messenger_name=messenger_name,
+        sender_raw=label, sender_normalized=normalize(label),
+        package_name=package_name, is_group=is_group,
+        android_chat_id=chat_id, android_device_id=device_id)
+    db.add(handle)
+    db.flush()
+    return handle
+
+
 def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str,
                           tg_chat_id=None, tg_chat_type=None, package_name=None,
-                          is_group=None):
+                          is_group=None, android_chat_id=None, android_device_id=None,
+                          receipt_key=None):
     from .matching import normalize, split_group_sender
+
+    if android_chat_id and android_device_id:
+        return _android_chat_handle(db, user_id, messenger_name, sender_raw,
+                                    package_name, is_group, android_chat_id,
+                                    android_device_id, receipt_key)
 
     handle = (
         db.query(MessengerHandle)
@@ -367,7 +454,8 @@ def record_message(db, user_id: int, messenger_name: str, sender_raw: str, text:
                     tg_comments_available=None, tg_reply_count=None,
                     text_html=None, is_group=None, contact_avatar_path=None,
                     author_avatar_path=None, notification_dedup_key=None,
-                    archived=None, muted=None, created_at=None, commit=True):
+                    archived=None, muted=None, created_at=None, commit=True,
+                    android_chat_id=None, android_device_id=None):
     """Записывает сообщение.
 
     `sender_raw` — ключ личности (контакта): для лички это имя
@@ -388,7 +476,10 @@ def record_message(db, user_id: int, messenger_name: str, sender_raw: str, text:
                                    tg_chat_id=tg_chat_id,
                                    tg_chat_type=tg_chat_type,
                                    package_name=package_name,
-                                   is_group=is_group)
+                                   is_group=is_group,
+                                   android_chat_id=android_chat_id,
+                                   android_device_id=android_device_id,
+                                   receipt_key=notification_dedup_key)
     contact = db.query(Contact).filter(Contact.id == handle.contact_id).first()
     if (contact is not None and contact_avatar_path
             and contact.avatar_path != contact_avatar_path):

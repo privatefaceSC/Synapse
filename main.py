@@ -119,6 +119,8 @@ _NOTIFICATION_REPLY_MISSING_ACTION_GRACE_SECONDS = 45
 _RETRYABLE_NOTIFICATION_REPLY_ERRORS = {
     'no_active_notification',
     'no_cached_reply',
+    'listener_unavailable',
+    'notification_missing',
     'pending_intent_dead',
     'pending_intent_canceled',
 }
@@ -9059,7 +9061,7 @@ def register_routes(app: Flask) -> None:
             'device': {'id': device.id, 'name': device.name},
         })
 
-    @app.route('/api/pending_replies', methods=['GET'])
+    @app.route('/api/pending_replies', methods=['GET', 'POST'])
     def api_pending_replies():
         """Android-клиент забирает отложенные ответы для своего пользователя.
         Атомарно помечает их `picked`, чтобы повторный поллинг не возвращал
@@ -9068,6 +9070,8 @@ def register_routes(app: Flask) -> None:
         блокирующее ожидание здесь заняло бы дефицитный WSGI-поток и замедлило
         бы весь веб-интерфейс на малом тарифе AlwaysData.
         """
+        from data.android_replies import MAX_PACKAGE, bind_active_chats
+        from data.contacts import MessengerHandle
         from data.pending_replies import (PendingReply, STATUS_PENDING,
                                           STATUS_PICKED)
         from data.devices import Device
@@ -9085,6 +9089,18 @@ def register_routes(app: Flask) -> None:
             if not _service_enabled_for_user_id(device['user_id']):
                 db.rollback()
                 return jsonify({'replies': [], 'disabled': True})
+            bound = 0
+            supports_chat_id = request.headers.get('X-Synapse-Chat-Id') == '1'
+            if request.method == 'POST':
+                if (not supports_chat_id or not request.content_length
+                        or request.content_length > 128 * 1024):
+                    return jsonify({'error': 'bad_routes'}), 400
+                body = request.get_json(silent=True)
+                if (not isinstance(body, dict) or not isinstance(body.get('routes'), list)
+                        or not 1 <= len(body['routes']) <= 128):
+                    return jsonify({'error': 'bad_routes'}), 400
+                bound = bind_active_chats(
+                    db, device['user_id'], device['id'], body.get('routes'))
             now = datetime.now()
             last_seen_at = device['last_seen_at']
             heartbeat_due = (
@@ -9096,7 +9112,7 @@ def register_routes(app: Flask) -> None:
             now_mono = time.monotonic()
             with device_poll_cache_guard:
                 empty_until = pending_empty_until.get(device['user_id'], 0)
-            if (not app.testing and not heartbeat_due
+            if (not app.testing and not heartbeat_due and request.method == 'GET'
                     and empty_until > now_mono):
                 return jsonify({'replies': []})
 
@@ -9109,7 +9125,25 @@ def register_routes(app: Flask) -> None:
                                  PendingReply.picked_up_at <= datetime.now()))
                      .order_by(PendingReply.id.asc()).all())
             out = []
+            routes = {}
+            if items:
+                routes = {h.id: h for h in db.query(
+                    MessengerHandle.id, MessengerHandle.android_chat_id,
+                    MessengerHandle.android_device_id, MessengerHandle.is_group,
+                    MessengerHandle.package_name).filter(
+                        MessengerHandle.user_id == device['user_id'],
+                        MessengerHandle.id.in_([item.handle_id for item in items]))}
             for it in items:
+                route = routes.get(it.handle_id)
+                if route is None:
+                    continue
+                # Старая сборка не умеет проверять ID и могла бы отправить
+                # ответ в одноимённый чат на другом устройстве.
+                if route.android_chat_id and (
+                        not supports_chat_id or it.package_name != MAX_PACKAGE
+                        or route.package_name != it.package_name
+                        or route.android_device_id != device['id']):
+                    continue
                 claimed = (db.query(PendingReply)
                            .filter(PendingReply.id == it.id,
                                    PendingReply.status == STATUS_PENDING)
@@ -9123,6 +9157,8 @@ def register_routes(app: Flask) -> None:
                     'id': it.id,
                     'package_name': it.package_name,
                     'sender_label': it.sender_label,
+                    'android_chat_id': route.android_chat_id,
+                    'is_group': route.is_group,
                     'text': it.text,
                 })
             if out or heartbeat_due:
@@ -9130,7 +9166,7 @@ def register_routes(app: Flask) -> None:
                     Device.last_seen_ip: request.remote_addr,
                     Device.last_seen_at: now,
                 }, synchronize_session=False)
-            if out or heartbeat_due or expired:
+            if out or heartbeat_due or expired or bound:
                 db.commit()
             else:
                 db.rollback()
@@ -9139,12 +9175,15 @@ def register_routes(app: Flask) -> None:
                     device['id'], now, request.remote_addr)
             if out:
                 _invalidate_pending_poll_cache(device['user_id'])
-            elif not app.testing:
+            elif not app.testing and not items:
                 with device_poll_cache_guard:
                     pending_empty_until[device['user_id']] = (
                         time.monotonic()
                         + _ANDROID_EMPTY_QUEUE_RECHECK_SECONDS)
-            return jsonify({'replies': out})
+            response = jsonify({'replies': out})
+            if request.method == 'POST':
+                response.headers['X-Synapse-Routes-Accepted'] = str(bound)
+            return response
         except OperationalError:
             # Polling является best-effort. При занятой БД Android просто
             # повторит его позже; HTTP 200 не запускает агрессивный retry.
@@ -9171,6 +9210,9 @@ def register_routes(app: Flask) -> None:
             PendingReply.id == reply_id,
             PendingReply.user_id == device.user_id).first()
         if pr is None:
+            return jsonify({'error': 'not_found'}), 404
+
+        if pr.device_id is not None and pr.device_id != device.id:
             return jsonify({'error': 'not_found'}), 404
 
         if pr.status == STATUS_SENT:
@@ -9245,9 +9287,14 @@ def register_routes(app: Flask) -> None:
             missing_action_deadline = (
                 pr.created_at + timedelta(
                     seconds=_NOTIFICATION_REPLY_MISSING_ACTION_GRACE_SECONDS))
+            # После успешного чтения шторки даём Android один короткий
+            # повтор на замену уведомления. При сбое чтения ждём перепривязки.
+            missing = error == 'notification_missing'
+            retry_seconds = 4 if missing else _NOTIFICATION_REPLY_RETRY_SECONDS
             if (error in _RETRYABLE_NOTIFICATION_REPLY_ERRORS
                     and now < retry_deadline
-                    and (error != 'no_cached_reply'
+                    and (not missing or (pr.error != error and now < missing_action_deadline))
+                    and (error not in ('no_cached_reply', 'listener_unavailable')
                          or now < missing_action_deadline)):
                 claimed = (db.query(PendingReply)
                            .filter(PendingReply.id == pr.id,
@@ -9259,8 +9306,7 @@ def register_routes(app: Flask) -> None:
                                # Для pending это поле служит также временем
                                # следующей разрешённой попытки.
                                PendingReply.picked_up_at: (
-                                   now + timedelta(
-                                       seconds=_NOTIFICATION_REPLY_RETRY_SECONDS)
+                                   now + timedelta(seconds=retry_seconds)
                                ),
                                PendingReply.device_id: None,
                            }, synchronize_session=False))
@@ -9271,8 +9317,7 @@ def register_routes(app: Flask) -> None:
                 return jsonify({
                     'ok': True,
                     'retrying': True,
-                    'retry_after_seconds': (
-                        _NOTIFICATION_REPLY_RETRY_SECONDS),
+                    'retry_after_seconds': retry_seconds,
                 })
             claimed = (db.query(PendingReply)
                        .filter(PendingReply.id == pr.id,
@@ -9462,6 +9507,7 @@ def register_routes(app: Flask) -> None:
 
     @app.route('/add', methods=['POST'])
     def add_message():
+        from data.android_replies import max_chat_id
         from data.attachments import Attachment
         from data.contacts import record_message
 
@@ -9469,6 +9515,7 @@ def register_routes(app: Flask) -> None:
         text_value = request.form.get('text')
         messenger_name = request.form.get('messenger_name')
         package_name = (request.form.get('package_name') or '').strip() or None
+        chat_id = max_chat_id(package_name, request.form.get('android_chat_id'))
         author = (request.form.get('author') or '').strip() or None
         is_group = _form_bool(request.form.get('is_group'))
         dedup_key = (request.form.get('dedup_key') or '').strip() or None
@@ -9484,6 +9531,7 @@ def register_routes(app: Flask) -> None:
         if device is None:
             return 'Unauthorized', 401
         user_id = int(device.user_id)
+        device_id = device.id
         if not _service_enabled_for_user_id(user_id):
             db.rollback()
             return 'OK Disabled', 200
@@ -9501,6 +9549,7 @@ def register_routes(app: Flask) -> None:
             msg = record_message(
                 write_db, user_id, messenger_name, sender, text_value,
                 author=message_author, package_name=package_name,
+                android_chat_id=chat_id, android_device_id=device_id,
                 is_group=is_group, contact_avatar_path=chat_avatar_path,
                 author_avatar_path=author_avatar_path,
                 notification_dedup_key=dedup_key,
@@ -9543,6 +9592,7 @@ def register_routes(app: Flask) -> None:
         # Приём медиа от Android-клиента
         from sqlalchemy.exc import IntegrityError
 
+        from data.android_replies import max_chat_id
         from data.attachments import Attachment
         from data.contacts import record_message
 
@@ -9557,6 +9607,7 @@ def register_routes(app: Flask) -> None:
             message_dedup_key)
         caption = request.form.get('text') or ''
         package_name = (request.form.get('package_name') or '').strip() or None
+        chat_id = max_chat_id(package_name, request.form.get('android_chat_id'))
         author = (request.form.get('author') or '').strip() or None
         is_group = _form_bool(request.form.get('is_group'))
         upload = request.files.get('file')
@@ -9569,6 +9620,7 @@ def register_routes(app: Flask) -> None:
         if device is None:
             return 'Unauthorized', 401
         user_id = device.user_id
+        device_id = device.id
         if not _service_enabled_for_user_id(user_id):
             db.rollback()
             return 'OK Disabled', 200
@@ -9639,6 +9691,7 @@ def register_routes(app: Flask) -> None:
                 write_db, user_id, messenger_name, sender,
                 caption or placeholder, author=message_author,
                 package_name=package_name, is_group=is_group,
+                android_chat_id=chat_id, android_device_id=device_id,
                 contact_avatar_path=chat_avatar_path,
                 author_avatar_path=author_avatar_path,
                 notification_dedup_key=message_dedup_key,
