@@ -5687,17 +5687,31 @@ _user_info_cache = {}
 _common_chats_cache = {}
 
 
-async def _fetch_user_info(chat_id, user_id=None):
-    """Через GetFullUserRequest достаём bio (about), phone и username."""
+async def _full_user(client, chat_id):
     from telethon.tl.functions.users import GetFullUserRequest
-    client = await _get_client(user_id)
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
-    input_user = await client.get_input_entity(int(chat_id))
-    full = await client(GetFullUserRequest(input_user))
-    user = full.users[0] if getattr(full, "users", None) else None
+    input_user = await client.get_input_entity('me' if chat_id is None else int(chat_id))
+    return await client(GetFullUserRequest(input_user))
+
+
+async def _fetch_user_info(chat_id, user_id=None):
+    """Через GetFullUserRequest достаём bio (about), phone и username."""
+    client = await _get_client(user_id)
+    full = await _full_user(client, chat_id)
+    user = next((u for u in full.users if u.id == full.full_user.id), None)
     about = getattr(full.full_user, "about", None) if full.full_user else None
+    birthday = getattr(full.full_user, 'birthday', None)
+    track = getattr(full.full_user, 'saved_music', None)
+    music = next(({'title': attr.title, 'performer': attr.performer}
+                  for attr in getattr(track, 'attributes', []) if getattr(attr, 'title', None)), None)
     return {
+        "id": full.full_user.id,
+        "music": music,
+        "has_photo": bool(getattr(user, 'photo', None)),
+        "contact": bool(getattr(user, 'contact', False)),
+        "birthday": ({"year": birthday.year, "month": birthday.month,
+                      "day": birthday.day} if birthday else None),
         "about": about or None,
         "phone": getattr(user, "phone", None) if user else None,
         "username": getattr(user, "username", None) if user else None,
@@ -5706,6 +5720,126 @@ async def _fetch_user_info(chat_id, user_id=None):
         "is_bot": bool(getattr(user, "bot", False)) if user else False,
         "is_self": bool(getattr(user, "is_self", False)) if user else False,
     }
+
+
+def _story_preview(media):
+    """Use the embedded preview without starting a download for each story."""
+    from telethon import utils
+    from telethon.tl import types
+    sizes = (getattr(getattr(media, 'photo', None), 'sizes', None) or
+             getattr(getattr(media, 'document', None), 'thumbs', None) or [])
+    for size in sizes:
+        if isinstance(size, types.PhotoStrippedSize):
+            return base64.b64encode(utils.stripped_photo_to_jpg(size.bytes)).decode('ascii')
+    return None
+
+
+async def _profile_library(client, kind, offset):
+    from telethon.tl import functions, types
+    peer = types.InputPeerSelf()
+    limit = 18
+    if kind == 'stories':
+        result = await client(functions.stories.GetPinnedStoriesRequest(
+            peer=peer, offset_id=int(offset or 0), limit=limit))
+        items = [{'id': story.id, 'caption': story.caption, 'preview': _story_preview(story.media),
+                  'kind': 'video' if getattr(story.media, 'document', None) else 'image'}
+                 for story in result.stories if isinstance(story, types.StoryItem)]
+        cursor = result.stories[-1].id if len(result.stories) == limit else None
+        return {'items': items, 'next': cursor}
+    result = await client(functions.payments.GetSavedStarGiftsRequest(
+        peer=peer, offset=offset, limit=limit, exclude_unsaved=True))
+    items = []
+    for saved in result.gifts:
+        gift = saved.gift
+        sticker = getattr(gift, 'sticker', None)
+        emoji = next((attr.alt for attr in getattr(sticker, 'attributes', [])
+                      if getattr(attr, 'alt', None)), '🎁')
+        items.append({'title': getattr(gift, 'title', None) or 'Подарок',
+                      'emoji': emoji, 'date': saved.date.isoformat() if saved.date else None})
+    return {'items': items, 'next': result.next_offset}
+
+
+async def _profile_media(client, action, peer, story_id):
+    from telethon.tl import functions, types
+    if action == 'music':
+        full = await _full_user(client, peer)
+        media = getattr(full.full_user, 'saved_music', None)
+        document = media
+        mime = getattr(document, 'mime_type', None)
+        if mime not in ('audio/mpeg', 'audio/mp4', 'audio/ogg', 'audio/flac', 'audio/x-m4a'):
+            return None
+    else:
+        result = await client(functions.stories.GetStoriesByIDRequest(
+            peer=types.InputPeerSelf(), id=[story_id]))
+        media = next((s.media for s in result.stories if s.id == story_id and
+                      isinstance(s, types.StoryItem) and s.pinned), None)
+        if not media:
+            return None
+        document = getattr(media, 'document', None)
+        mime = 'video/mp4' if document else 'image/jpeg'
+    if document and getattr(document, 'size', 0) > _media_max_bytes():
+        return None
+    data = await client.download_media(media, file=bytes)
+    return (data, mime) if data else None
+
+
+async def _profile_action(owner, action, changes, peer, photo):
+    """Runs only on the owning bridge's event loop. None means the signed-in user."""
+    from telethon.tl import functions, types
+    if action == 'read' and peer is None:
+        return await _fetch_user_info(None, user_id=owner)
+    client = await _get_client(owner)
+    if not await client.is_user_authorized():
+        raise RuntimeError('Telegram не авторизован')
+    if action == 'avatar' and peer is None:
+        return await client.download_profile_photo('me', file=bytes)
+    if action in ('stories', 'gifts') and peer is None:
+        return await _profile_library(client, action, changes.get('offset', ''))
+    if action in ('story', 'music'):
+        return await _profile_media(client, action, peer, changes.get('story_id'))
+    if peer is None:
+        if action != 'edit':
+            raise ValueError('unsupported action')
+        profile = {k: changes[k] for k in ('first_name', 'last_name', 'about')
+                   if k in changes}
+        if profile:
+            await client(functions.account.UpdateProfileRequest(**profile))
+        if 'username' in changes:
+            await client(functions.account.UpdateUsernameRequest(changes['username']))
+        if 'birthday' in changes:
+            date = changes['birthday']
+            await client(functions.account.UpdateBirthdayRequest(
+                birthday=types.Birthday(**date) if date else None))
+        if photo:
+            uploaded = await client.upload_file(photo, file_name='avatar.jpg')
+            await client(functions.photos.UploadProfilePhotoRequest(file=uploaded))
+        return
+    target = await client.get_entity(int(peer))
+    if not isinstance(target, types.User) or target.is_self or target.bot:
+        raise ValueError('not a contact')
+    if action == 'remove':
+        await client(functions.contacts.DeleteContactsRequest(id=[target]))
+    elif action == 'edit':
+        if 'first_name' in changes:
+            await client(functions.contacts.AddContactRequest(
+                id=target, first_name=changes['first_name'],
+                last_name=changes.get('last_name', ''), phone=target.phone or ''))
+        if photo:
+            uploaded = await client.upload_file(photo, file_name='avatar.jpg')
+            suggest = changes.get('suggest', False)
+            await client(functions.photos.UploadContactProfilePhotoRequest(
+                user_id=target, file=uploaded, suggest=suggest, save=not suggest))
+    else:
+        raise ValueError('unsupported action')
+
+
+def profile_action(user_id, action, *, peer=None, changes=None, photo=None):
+    owner = _normalize_user_id(user_id)
+    try:
+        return _call(_profile_action(owner, action, changes or {}, peer, photo), timeout=45)
+    finally:
+        if peer is not None:
+            _user_info_cache.pop((owner, int(peer)), None)
 
 
 def get_user_info(chat_id, user_id=None):

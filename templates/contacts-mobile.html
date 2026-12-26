@@ -1,0 +1,67 @@
+{% macro account_avatar() -%}
+<span class="avatar" style="background:{{ mobile_user.avatar_color }}">
+    {% if mobile_user.has_avatar %}<img src="/home/avatar" alt="">{% else %}{{ mobile_user.initial }}{% endif %}
+</span>
+{%- endmacro %}
+{% macro setting(icon, color, label, href='', id='', detail='') -%}
+{% if href %}<a href="{{ href }}"{% else %}<button type="button" id="{{ id }}"{% endif %} class="mob-row">
+    <i style="--tile:{{ color }}">{{ contact_icon(icon) }}</i><span>{{ label }}</span>
+    {% if detail %}<small>{{ detail }}</small>{% endif %}
+    {% if id == 'mob-alerts' %}<b class="mob-switch"></b>{% else %}{{ contact_icon('chevron-right') }}{% endif %}
+{% if href %}</a>{% else %}</button>{% endif %}
+{%- endmacro %}
+{% if not archive_mode %}
+<header id="mob-head" class="mobile-only">
+    <button class="mob-glass" id="mob-edit">Изм.</button>
+    <button id="mob-title">{{ account_avatar() }}Чаты</button>
+    <button id="mob-search" class="mob-glass" aria-label="Поиск">{{ contact_icon('search') }}</button>
+    <button id="mob-compose" class="mob-glass mob-blue" aria-label="Новый чат">{{ contact_icon('pencil') }}</button>
+</header>
+<section class="mobile-only mob-page" id="mob-people" hidden>
+    <header><button class="mob-glass" id="mob-sort" aria-label="Сортировка">{{ contact_icon('list') }}</button>
+        <strong>Контакты</strong><button class="mob-glass" id="mob-add" aria-label="Найти контакт">{{ contact_icon('plus') }}</button></header>
+    <input type="search" placeholder="Поиск" aria-label="Поиск контактов" autocomplete="off">
+    <div id="mob-directory"></div>
+</section>
+<section class="mobile-only mob-page" id="mob-settings" hidden
+         data-first="{{ mobile_user.name or '' }}" data-last="{{ mobile_user.surname or '' }}"
+         data-email="{{ mobile_user.email or '' }}" data-username="{{ mobile_user.username or '' }}">
+    <a class="mob-glass mob-edit" href="/profile">Изм.</a>
+    <a class="mob-identity" href="/profile">{{ account_avatar() }}
+        <strong>{{ mobile_user.name }} {{ mobile_user.surname or '' }}</strong>
+        <span>Synapse{% if mobile_user.username %} · @{{ mobile_user.username }}{% endif %}</span>
+        <small>{{ mobile_user.email }}</small>
+    </a>
+    <div class="mob-box"><button type="button" class="mob-row mob-action" id="mob-photo">{{ contact_icon('image') }} Изменить фотографию</button></div>
+    <input type="file" id="mob-photo-file" accept="image/jpeg,image/png,image/webp" hidden>
+    <div class="mob-box">{{ setting('send','#239bd8','Мой профиль',id='mob-telegram',detail='Telegram') }}</div>
+    <div class="mob-box">
+        {{ setting('archive','#3189ff','Архив','/contacts?archived=1') }}
+        {{ setting('smartphone','#ffa519','Устройства','/devices') }}
+        {{ setting('download','#32ae6c','Клиент Android','/download') }}
+    </div>
+    <div class="mob-box">
+        {{ setting('bell','#ff4451','Уведомления',id='mob-alerts') }}
+        {{ setting('moon','#6460dc','Тема',id='mob-theme',detail='Тёмная') }}
+        <label class="mob-row"><i style="--tile:#389adb">{{ contact_icon('globe') }}</i><span>Язык перевода</span>
+            <select id="mob-language" aria-label="Язык перевода">
+                {% for code,label in [('ru','Русский'),('en','English'),('es','Español'),('de','Deutsch'),('fr','Français'),('it','Italiano'),('pt','Português'),('uk','Українська'),('tr','Türkçe'),('zh','中文'),('ja','日本語'),('ko','한국어'),('ar','العربية')] %}
+                <option value="{{ code }}" {% if code == mobile_user.preferred_lang %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </label>
+    </div>
+    <div class="mob-box">
+        {{ setting('link','#8075dd','Связи','/contacts/manage') }}
+        {{ setting('settings','#229dd7','Подключение Telegram','/telegram') }}
+        {% if session.get('can_manage_users') %}{{ setting('users','#299d5a','Пользователи','/users') }}{% endif %}
+        {{ setting('home','#8692a3','Главная','/') }}
+    </div>
+    <div class="mob-box"><a href="/logout" class="mob-row mob-danger">Выйти из Synapse</a></div>
+</section>
+<nav id="mob-tabs" class="mobile-only mob-glass" aria-label="Разделы">
+    <button data-section="people">{{ contact_icon('user') }}Контакты</button>
+    <button data-section="chats" aria-current="page">{{ contact_icon('messages') }}Чаты<b hidden></b></button>
+    <button data-section="settings">{{ contact_icon('settings') }}Настройки</button>
+</nav>
+{% endif %}

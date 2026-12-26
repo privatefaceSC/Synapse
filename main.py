@@ -4136,6 +4136,8 @@ def register_routes(app: Flask) -> None:
                           User.id != me.id).first()):
                 error = "Этот User ID уже занят"
         if error:
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return jsonify(ok=False, detail=error), 400
             return render_template('profile.html',
                                    user=_mark_profile_badges(me),
                                    info_error=error)
@@ -4146,6 +4148,8 @@ def register_routes(app: Flask) -> None:
             me.is_creator = True
         me.username = username
         db.commit()
+        if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify(ok=True, username=username)
         return render_template('profile.html', user=_mark_profile_badges(me),
                                info_success="Данные сохранены")
 
@@ -4382,6 +4386,8 @@ def register_routes(app: Flask) -> None:
             _write_encrypted_media_path(_avatar_file(user_id), data)
             with open(_avatar_mime_file(user_id), 'w', encoding='utf-8') as f:
                 f.write(mime)
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+                return jsonify(ok=True)
             return redirect('/home')
 
         result = _read_avatar(user_id)
@@ -5220,6 +5226,7 @@ def register_routes(app: Flask) -> None:
         contacts = _filter_archived_contacts(contacts, archive_mode)
         _enrich_with_last_message(db, contacts)
         return render_template('contacts.html', contacts=contacts,
+                               mobile_user=_user_avatar_for(db.get(User, user_id)),
                                selected=None, selected_handles=[],
                                messages=None, archive_mode=archive_mode,
                                telegram_connected=telegram_bridge.connected_session(user_id),
@@ -5229,6 +5236,193 @@ def register_routes(app: Flask) -> None:
                                creator_cards=(
                                    _creator_cards(db, user_id)
                                    if creator_mode else []))
+
+    @app.route('/contacts/people.json')
+    def contacts_people():
+        """One entry per writable private conversation, including archived chats."""
+        if not session.get('user_id'):
+            return jsonify(error='unauthorized'), 401
+        from data.contacts import Contact, MessengerHandle
+        from data import telegram_bridge
+        owner = session['user_id']
+        db = get_db()
+        pairs = (db.query(Contact, MessengerHandle)
+                 .join(MessengerHandle, MessengerHandle.contact_id == Contact.id)
+                 .filter(Contact.user_id == owner, MessengerHandle.user_id == owner,
+                         Contact.blocked_at.is_(None))
+                 .order_by(Contact.display_name, MessengerHandle.id).all())
+        partner_ids = {_synapse_partner_id(h) for _, h in pairs
+                       if h.messenger_name == SYNAPSE_MESSENGER}
+        partners = {u.id: u for u in db.query(User).filter(
+            User.id.in_(partner_ids), User.deleted_at.is_(None))} if partner_ids else {}
+        connected = telegram_bridge.connected_session(owner)
+        people = {}
+        for contact, handle in pairs:
+            if _is_group_or_channel_handle(handle) or contact.id in people:
+                continue
+            service = handle.messenger_name
+            presence = None
+            if service == SYNAPSE_MESSENGER:
+                partner = partners.get(_synapse_partner_id(handle))
+                if not partner:
+                    continue
+                presence = _user_presence(partner)
+            elif service == 'Telegram':
+                if not connected or not handle.tg_chat_id or handle.tg_chat_id < 0:
+                    continue
+            elif not _package_for_handle(handle):
+                continue
+            _avatar_for(contact)
+            people[contact.id] = dict(id=contact.id, name=contact.display_name,
+                                      avatar=_contact_avatar_url(contact),
+                                      color=contact.avatar_color, messenger=service,
+                                      presence=presence)
+        return jsonify(people=list(people.values()))
+
+    @app.route('/telegram/profile.json')
+    @app.route('/telegram/profile/photo')
+    def telegram_own_profile():
+        from data import telegram_bridge
+        owner = session.get('user_id')
+        if not owner:
+            return jsonify(error='unauthorized'), 401
+        if not telegram_bridge.connected_session(owner):
+            return jsonify(error='disconnected'), 409
+        try:
+            if request.path.endswith('/photo'):
+                data = telegram_bridge.profile_action(owner, 'avatar')
+                if not data:
+                    return '', 404
+                return Response(data, mimetype='image/jpeg',
+                                headers={'Cache-Control': 'private, no-store'})
+            return jsonify(user=telegram_bridge.profile_action(owner, 'read'))
+        except Exception:
+            return jsonify(error='unavailable'), 502
+
+    @app.get('/telegram/profile/library.json')
+    def telegram_profile_library():
+        from data import telegram_bridge
+        owner = session.get('user_id')
+        if not owner:
+            return jsonify(error='unauthorized'), 401
+        kind = request.args.get('kind')
+        offset = request.args.get('offset', '')
+        if kind not in ('stories', 'gifts') or len(offset) > 512:
+            return jsonify(error='bad_request'), 400
+        if kind == 'stories' and offset and (not offset.isdecimal() or int(offset) >= 2**31):
+            return jsonify(error='bad_offset'), 400
+        if not telegram_bridge.connected_session(owner):
+            return jsonify(error='disconnected'), 409
+        try:
+            data = telegram_bridge.profile_action(owner, kind, changes={'offset': offset})
+            return jsonify(data), 200, {'Cache-Control': 'private, no-store'}
+        except Exception:
+            return jsonify(error='unavailable'), 502
+
+    @app.get('/telegram/profile/story/<int:story_id>')
+    @app.get('/telegram/profile/music')
+    @app.get('/contacts/<int:contact_id>/telegram-music')
+    def telegram_profile_media(story_id=None, contact_id=None):
+        from data import telegram_bridge
+        from data.contacts import Contact, MessengerHandle
+        owner = session.get('user_id')
+        if not owner:
+            return '', 401
+        if not telegram_bridge.connected_session(owner):
+            return '', 409
+        peer = None
+        if contact_id is not None:
+            handle = (get_db().query(MessengerHandle)
+                      .join(Contact, Contact.id == MessengerHandle.contact_id)
+                      .filter(Contact.id == contact_id, Contact.user_id == owner,
+                              MessengerHandle.user_id == owner,
+                              MessengerHandle.messenger_name == 'Telegram',
+                              MessengerHandle.tg_chat_type == 'private',
+                              MessengerHandle.tg_chat_id > 0)
+                      .order_by(MessengerHandle.id).first())
+            if not handle:
+                return '', 404
+            peer = handle.tg_chat_id
+        try:
+            media = telegram_bridge.profile_action(
+                owner, 'story' if story_id is not None else 'music',
+                changes={'story_id': story_id}, peer=peer)
+        except Exception:
+            return '', 502
+        if not media:
+            return '', 404
+        data, mime = media
+        response = Response(data, mimetype=mime, headers={
+            'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+        return response.make_conditional(request, accept_ranges=True, complete_length=len(data))
+
+    @app.post('/telegram/profile')
+    @app.post('/contacts/<int:contact_id>/telegram-profile')
+    def telegram_profile_update(contact_id=None):
+        from data import telegram_bridge
+        from data.contacts import Contact, MessengerHandle
+        owner = session.get('user_id')
+        if not owner:
+            return jsonify(error='unauthorized'), 401
+        if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            return jsonify(error='forbidden'), 403
+        db = get_db()
+        peer = None
+        action = request.form.get('action', 'edit')
+        if contact_id is not None:
+            pair = (db.query(Contact, MessengerHandle)
+                    .join(MessengerHandle, MessengerHandle.contact_id == Contact.id)
+                    .filter(Contact.id == contact_id, Contact.user_id == owner,
+                            MessengerHandle.user_id == owner,
+                            MessengerHandle.messenger_name == 'Telegram',
+                            MessengerHandle.tg_chat_type == 'private',
+                            MessengerHandle.is_group.isnot(True),
+                            MessengerHandle.tg_chat_id > 0)
+                    .order_by(MessengerHandle.id).first())
+            if not pair:
+                return jsonify(error='not_found'), 404
+            contact, handle = pair
+            peer = handle.tg_chat_id
+            if request.form.get('peer') != str(peer):
+                return jsonify(error='contact_changed'), 409
+        if action != 'edit' and not (peer and action == 'remove'
+                                     and request.form.get('confirm') == str(peer)):
+            return jsonify(error='bad_action'), 400
+        if not telegram_bridge.connected_session(owner):
+            return jsonify(error='disconnected'), 409
+        allowed = ('first_name', 'last_name') if peer else (
+            'first_name', 'last_name', 'about', 'username')
+        changes = {k: request.form[k].strip() for k in allowed if k in request.form}
+        if changes.get('first_name') == '' or any(len(v) > 256 for v in changes.values()):
+            return jsonify(error='bad_fields'), 400
+        if not peer and 'birthday' in request.form:
+            birthday = request.form['birthday']
+            try:
+                date = datetime.strptime(birthday, '%Y-%m-%d') if birthday else None
+            except ValueError:
+                return jsonify(error='bad_birthday'), 400
+            if date and date > datetime.now():
+                return jsonify(error='bad_birthday'), 400
+            changes['birthday'] = (dict(day=date.day, month=date.month, year=date.year)
+                                   if date else None)
+        photo = None
+        if 'photo' in request.files:
+            photo = request.files['photo'].read(5 * 1024 * 1024 + 1)
+            if len(photo) > 5 * 1024 * 1024 or not photo.startswith(b'\xff\xd8\xff'):
+                return jsonify(error='bad_photo'), 400
+            if peer:
+                changes['suggest'] = request.form.get('photo_mode') == 'suggest'
+        try:
+            telegram_bridge.profile_action(owner, action, changes=changes, peer=peer, photo=photo)
+        except Exception:
+            return jsonify(error='telegram_failed'), 502
+        if peer and action == 'edit':
+            if 'first_name' in changes:
+                contact.display_name = (changes['first_name'] + ' ' + changes.get('last_name', '')).strip()
+            if 'private_note' in request.form:
+                contact.private_note = request.form['private_note'].strip()[:1000] or None
+            db.commit()
+        return jsonify(ok=True)
 
     @app.route('/contacts.json')
     def contacts_index_json():
@@ -5310,7 +5504,10 @@ def register_routes(app: Flask) -> None:
 
         contacts = db.query(Contact).filter(Contact.user_id == user_id).all()
         contacts = _filter_discussion_contacts(db, contacts)
-        contacts = _filter_archived_contacts(contacts, archive_mode)
+        if request.args.get('contact_id', type=int):
+            contacts = [c for c in contacts if c.id == request.args.get('contact_id', type=int)]
+        else:
+            contacts = _filter_archived_contacts(contacts, archive_mode)
         contact_by_id = {c.id: c for c in contacts}
         matched_by_name = {c.id for c in contacts
                            if q in (c.display_name or '').lower()}
@@ -5328,6 +5525,7 @@ def register_routes(app: Flask) -> None:
         handle_to_meta = {
             h.id: (h.contact_id, h.messenger_name)
             for h in handle_rows
+            if not request.args.get('messenger') or h.messenger_name == request.args['messenger']
         }
         matches = []
         matched_in_msg = set()
@@ -5573,6 +5771,7 @@ def register_routes(app: Flask) -> None:
         _attach_forwards(db, msgs, user_id)
         _attach_edits(db, msgs)
         return render_template('contacts.html', contacts=contacts, selected=contact,
+                               mobile_user=_user_avatar_for(db.get(User, user_id)),
                                selected_handles=selected_handles, messages=msgs,
                                can_reply=can_reply, reply_via=reply_via,
                                account_deleted=(synapse_handle is not None
@@ -5758,6 +5957,7 @@ def register_routes(app: Flask) -> None:
                  'delivery_error': getattr(m, 'delivery_error', None),
                  'deleted': bool(m.deleted_at),
                  'pinned': bool(m.pinned_at),
+                 'favorite': bool(m.favorite),
                  'ttl_seconds': m.tg_ttl_seconds,
                  'can_comment': bool(getattr(
                      m, 'tg_comments_available', False)),
@@ -7417,6 +7617,19 @@ def register_routes(app: Flask) -> None:
             return jsonify({'error': 'not_found'}), 404
         handles = db.query(MessengerHandle).filter(
             MessengerHandle.contact_id == contact.id).all()
+        # Android notifications carry authors, not the complete group roster.
+        if request.args.get('messenger') == 'MAX' or (
+                handles and all(h.messenger_name == 'MAX' for h in handles)):
+            from data.matching import split_group_sender
+            ids = [h.id for h in handles if h.user_id == user_id
+                   and h.messenger_name == 'MAX' and _is_group_handle(h)]
+            authors = (db.query(Messages.sender).filter(
+                Messages.user_id == user_id, Messages.handle_id.in_(ids),
+                Messages.outgoing.isnot(True)).distinct())
+            names = {parts[1] for sender, in authors
+                     if (parts := split_group_sender(sender))}
+            return jsonify(is_group=bool(ids), partial=True,
+                           members=[{'name': name} for name in sorted(names)])
         tg_handle = _telegram_reply_handle(handles)
         if tg_handle is None or tg_handle.tg_chat_type != 'group':
             return jsonify({'is_group': any(_is_group_handle(h)
@@ -7638,6 +7851,8 @@ def register_routes(app: Flask) -> None:
         new_name = request.form.get('display_name', '').strip()
         if new_name:
             contact.display_name = new_name
+            if 'private_note' in request.form:
+                contact.private_note = request.form['private_note'].strip()[:1000] or None
             db.commit()
         if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return jsonify({'ok': True, 'display_name': contact.display_name})
@@ -7696,7 +7911,7 @@ def register_routes(app: Flask) -> None:
     # этого достаточно для UI «сколько ссылок было в чате».
     _LINK_SCAN_LIMIT = 500
 
-    def _aggregate_media_counts(db, user_id, contact_id):
+    def _aggregate_media_counts(db, user_id, contact_id, *, photos_only=False):
         """Возвращает dict bucket→count для всех вложений контакта,
         плюс ключ 'link' с приближённым числом ссылок (см.
         _count_message_links). Подсчёт ссылок ограничен последними
@@ -7712,6 +7927,8 @@ def register_routes(app: Flask) -> None:
                 .filter(MessengerHandle.contact_id == contact_id,
                         Attachment.user_id == user_id)
                 .group_by(Attachment.kind).all())
+        if photos_only:
+            return {'photo': int(dict(rows).get('image', 0))}
         out = {b: 0 for b in _MEDIA_BUCKETS}
         for kind, cnt in rows:
             for bucket, kinds in _MEDIA_BUCKETS.items():
@@ -7741,20 +7958,21 @@ def register_routes(app: Flask) -> None:
             total += len(_URL_RE.findall(txt))
         return total
 
-    def _collect_message_links(db, user_id, contact_id, limit, offset):
+    def _collect_message_links(db, user_id, contact_id, limit, offset, messenger=None):
         """Возвращает список найденных ссылок (URL + превью текста + id
         исходного сообщения), отсортированный от свежих к старым.
         Аналогично _count_message_links — пробегаем по последним
         _LINK_SCAN_LIMIT сообщениям. limit/offset режут уже найденные."""
         from data.contacts import MessengerHandle
-        msgs = (db.query(Messages)
-                .join(MessengerHandle,
-                      Messages.handle_id == MessengerHandle.id)
-                .filter(MessengerHandle.contact_id == contact_id,
-                        Messages.user_id == user_id,
-                        Messages.text.isnot(None))
-                .order_by(Messages.id.desc())
-                .limit(_LINK_SCAN_LIMIT).all())
+        query = (db.query(Messages)
+                 .join(MessengerHandle, Messages.handle_id == MessengerHandle.id)
+                 .filter(MessengerHandle.contact_id == contact_id,
+                         MessengerHandle.user_id == user_id,
+                         Messages.user_id == user_id,
+                         Messages.text.isnot(None)))
+        if messenger:
+            query = query.filter(MessengerHandle.messenger_name == messenger)
+        msgs = query.order_by(Messages.id.desc()).limit(_LINK_SCAN_LIMIT).all()
         items = []
         for m in msgs:
             urls = _URL_RE.findall(m.text or '')
@@ -7783,7 +8001,7 @@ def register_routes(app: Flask) -> None:
         if not contact:
             return jsonify({'error': 'not_found'}), 404
         handles = db.query(MessengerHandle).filter(
-            MessengerHandle.contact_id == contact.id).all()
+            MessengerHandle.contact_id == contact.id, MessengerHandle.user_id == user_id).all()
         _avatar_for(contact)
         _mark_contact_creator_from_handles(contact, handles,
                                            _creator_user_ids(db))
@@ -7797,8 +8015,8 @@ def register_routes(app: Flask) -> None:
             'contact': {
                 'id': contact.id,
                 'display_name': contact.display_name,
-                'avatar_url': (f'/contacts/{contact.id}/photo'
-                               if contact.avatar_path else None),
+                'avatar_url': _contact_avatar_url(contact),
+                'private_note': contact.private_note,
                 'pinned': contact.pinned_at is not None,
                 'muted': bool(contact.muted),
                 'archived': bool(contact.archived),
@@ -7812,11 +8030,28 @@ def register_routes(app: Flask) -> None:
                 'sender_raw': h.sender_raw,
                 'tg_chat_id': h.tg_chat_id,
                 'tg_chat_type': getattr(h, 'tg_chat_type', None),
+                'group': _is_group_handle(h),
             } for h in handles],
             'is_group': is_group,
             'media_counts': _aggregate_media_counts(
-                db, user_id, contact.id),
+                db, user_id, contact.id,
+                photos_only=is_group and all(h.messenger_name == 'MAX' for h in handles)),
         })
+
+    @app.post('/messages/<int:message_id>/favorite')
+    def message_favorite(message_id):
+        if not session.get('user_id'):
+            return jsonify(error='unauthorized'), 401
+        if request.headers.get('X-Requested-With') != 'XMLHttpRequest':
+            return jsonify(error='forbidden'), 403
+        db = get_db()
+        msg = db.query(Messages).filter_by(
+            id=message_id, user_id=session['user_id']).first()
+        if not msg:
+            return jsonify(error='not_found'), 404
+        msg.favorite = request.form.get('favorite') == '1'
+        db.commit()
+        return jsonify(ok=True, favorite=bool(msg.favorite))
 
     @app.route('/contacts/<int:contact_id>/media.json')
     def contact_media(contact_id):
@@ -7839,26 +8074,43 @@ def register_routes(app: Flask) -> None:
             offset = max(0, int(request.args.get('offset') or 0))
         except ValueError:
             limit, offset = 60, 0
+        if bucket == 'favorite':
+            favorites = (db.query(Messages).join(
+                MessengerHandle, Messages.handle_id == MessengerHandle.id).filter(
+                    MessengerHandle.contact_id == contact_id, Messages.user_id == user_id,
+                    MessengerHandle.user_id == user_id, Messages.favorite.is_(True)))
+            if request.args.get('messenger'):
+                favorites = favorites.filter(MessengerHandle.messenger_name == request.args['messenger'])
+            rows = favorites.order_by(Messages.id.desc()).offset(offset).limit(limit)
+            return jsonify(ok=True, items=[
+                dict(message_id=m.id, messenger=m.messenger_name, topic_id=m.tg_topic_id,
+                     text=(m.text or 'Вложение')[:300], time=m.time) for m in rows])
         # «Ссылки» — отдельный путь: достаются парсингом текста сообщений,
         # а не из таблицы attachments.
         if bucket == 'link':
             items = _collect_message_links(db, user_id, contact.id,
-                                            limit, offset)
+                                            limit, offset, request.args.get('messenger'))
             return jsonify({'ok': True, 'kind': 'link', 'items': items})
-        kinds = _MEDIA_BUCKETS.get(bucket)
+        # Keep the existing desktop gallery's buckets and counters independent.
+        kinds = {'gallery': ('image', 'video'), 'photos': ('image',),
+                 'notes': ('voice', 'video_note')}.get(bucket, _MEDIA_BUCKETS.get(bucket))
         if not kinds:
             return jsonify({'error': 'bad_kind'}), 400
-        rows = (db.query(Attachment, Messages)
+        query = (db.query(Attachment, Messages, MessengerHandle.tg_chat_type)
                 .join(Messages, Attachment.message_id == Messages.id)
                 .join(MessengerHandle,
                       Messages.handle_id == MessengerHandle.id)
                 .filter(MessengerHandle.contact_id == contact.id,
+                        MessengerHandle.user_id == user_id,
+                        Messages.user_id == user_id,
                         Attachment.user_id == user_id,
-                        Attachment.kind.in_(kinds))
-                .order_by(Attachment.id.desc())
+                        Attachment.kind.in_(kinds)))
+        if request.args.get('messenger'):
+            query = query.filter(MessengerHandle.messenger_name == request.args['messenger'])
+        rows = (query.order_by(Messages.created_at.desc(), Attachment.id.desc())
                 .limit(limit).offset(offset).all())
         items = []
-        for attachment, message in rows:
+        for attachment, message, chat_type in rows:
             availability = _attachment_availability(
                 attachment, message)
             items.append({
@@ -7867,8 +8119,13 @@ def register_routes(app: Flask) -> None:
                 'mime': attachment.mime,
                 'name': attachment.original_name,
                 'size': attachment.size,
-                'created_at': (attachment.created_at.isoformat()
-                               if attachment.created_at else None),
+                'created_at': (message.created_at or attachment.created_at).isoformat(),
+                'outgoing': bool(message.outgoing),
+                'author': message.sender,
+                'messenger': message.messenger_name,
+                'topic_id': message.tg_topic_id,
+                'can_delete_all': bool(message.tg_message_id and
+                                       (message.outgoing or chat_type == 'private')),
                 'message_id': attachment.message_id,
                 'availability': availability,
                 'url': (f'/attachments/{attachment.id}'
@@ -8045,9 +8302,11 @@ def register_routes(app: Flask) -> None:
         # Берём первый личный TG-handle (tg_chat_type='private' и tg_chat_id есть).
         handle = (db.query(MessengerHandle)
                   .filter(MessengerHandle.contact_id == contact.id,
-                          MessengerHandle.tg_chat_id.isnot(None),
+                          MessengerHandle.user_id == user_id,
+                          MessengerHandle.messenger_name == 'Telegram',
+                          MessengerHandle.tg_chat_id > 0,
                           MessengerHandle.tg_chat_type == 'private')
-                  .first())
+                  .order_by(MessengerHandle.id).first())
         if handle is None:
             return jsonify({'ok': True, 'available': False,
                             'reason': 'no_tg_user_handle'})
@@ -8066,6 +8325,8 @@ def register_routes(app: Flask) -> None:
         except Exception as exc:  # noqa: BLE001
             result['errors'].append({'where': 'user_info',
                                      'detail': str(exc)})
+        if request.args.get('brief') == '1':
+            return jsonify(result)
         try:
             result['common_chats'] = telegram_bridge.get_common_chats(
                 chat_id, user_id=user_id)
@@ -8345,7 +8606,8 @@ def register_routes(app: Flask) -> None:
 
         scope=self удаляет Telegram-сообщения только у владельца и чистит
         локальные записи. scope=all разрешён только когда все выбранные
-        сообщения исходящие и принадлежат одному Telegram-чату.
+        сообщения принадлежат одному Telegram-чату. Входящие можно
+        удалять у обоих только в личной переписке.
         """
         if not session.get('user_id'):
             return jsonify({'error': 'unauthorized'}), 401
@@ -8386,8 +8648,17 @@ def register_routes(app: Flask) -> None:
                  or (request.get_json(silent=True) or {}).get('scope')
                  or 'self')
         for_all = scope == 'all'
-        if for_all and any(not bool(msg.outgoing) for msg in messages):
-            return jsonify({'error': 'cannot_delete_for_all'}), 400
+        if for_all:
+            from data.contacts import MessengerHandle
+            incoming = {msg.handle_id for msg in messages if not msg.outgoing}
+            if incoming:
+                private = db.query(MessengerHandle.id).filter(
+                    MessengerHandle.id.in_(incoming), MessengerHandle.user_id == user_id,
+                    MessengerHandle.messenger_name == 'Telegram',
+                    MessengerHandle.tg_chat_type == 'private', MessengerHandle.tg_chat_id > 0,
+                    MessengerHandle.is_group.isnot(True)).count()
+                if private != len(incoming):
+                    return jsonify({'error': 'cannot_delete_for_all'}), 400
 
         telegram_groups = {}
         for msg in messages:
@@ -8649,6 +8920,9 @@ def register_routes(app: Flask) -> None:
                 tg_deleted = True
             except Exception:  # noqa: BLE001
                 tg_deleted = False
+                if for_all:
+                    db.rollback()
+                    return jsonify({'error': 'telegram_delete_failed'}), 502
         stored_paths = _purge_message_dependencies(db, [msg])
         db.commit()
         _remove_media_paths(stored_paths)
