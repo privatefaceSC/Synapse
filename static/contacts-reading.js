@@ -13,15 +13,30 @@ window.chatReading = (() => {
         const storeKey = key(id, messenger, topic_id);
         const pending = new Set();
         const rows = new Map();
-        let unseen = new Set(), count = 0, queued, timer, frame, anchor, measuredTop;
+        let unseen = new Set(), localUnread = new Set(), count = 0, queued, timer, frame, anchor, measuredTop;
         let pinned = false, disposed = false, ready = false;
+        let touching = false, lastScrollAt = -Infinity;
         const observer = new ResizeObserver(() => {
             if (!ready || disposed || !c.isConnected || !c.clientHeight) return;
             compensate();
             checkpoint();
             schedule();
         });
-        const state = {update, leave, observeRows, restore, count:() => count, more:false};
+        const state = {update, leave, observeRows, restore, waitForScrollIdle,
+                       count:() => count, more:false};
+
+        function moved() { lastScrollAt = performance.now(); schedule(); }
+        function touchStart() { touching = true; }
+        function touchEnd(event) { touching = event.touches.length > 0; }
+        async function waitForScrollIdle() {
+            // Patching a page assigns scrollTop to preserve the reading line.
+            // On iOS that assignment interrupts an active drag or momentum.
+            while (!disposed && c.isConnected &&
+                   (touching || performance.now() - lastScrollAt < 120)) {
+                await new Promise(resolve => setTimeout(resolve, 40));
+            }
+            return !disposed && c.isConnected;
+        }
 
         function observeRows() {
             observer.disconnect();
@@ -68,11 +83,14 @@ window.chatReading = (() => {
 
         function update(page) {
             state.more = page.has_newer;
-            unseen = new Set(page.messages.filter(m => m.unread).map(m => String(m.id)));
+            localUnread = new Set(page.messages.filter(m => m.unread).map(m => String(m.id)));
+            unseen = new Set(page.messages.filter(m => m.unread || m.telegram_unread)
+                .map(m => String(m.id)));
             for (const mid of pending) {
                 if (!unseen.has(mid)) pending.delete(mid);
             }
-            count = Math.max(0, page.contact.unread_count - pending.size);
+            count = Math.max(0, page.contact.unread_count -
+                [...pending].filter(mid => localUnread.has(mid)).length);
             if (page.contact.first_unread_id && !c.dataset.boundary) {
                 c.dataset.boundary = page.contact.first_unread_id;
                 window.mobileForum?.markBoundary(c);
@@ -122,7 +140,7 @@ window.chatReading = (() => {
             }
             if (read.length) {
                 read.forEach(i => pending.add(i));
-                count = pinned ? 0 : Math.max(0, count - read.length);
+                count = pinned ? 0 : Math.max(0, count - read.filter(mid => localUnread.has(mid)).length);
                 queued = read[read.length - 1];
                 clearTimeout(timer);
                 timer = setTimeout(flush, 230);
@@ -133,19 +151,28 @@ window.chatReading = (() => {
             if (!frame && !disposed) frame = requestAnimationFrame(() => measure());
         }
         function hide() { remember(); flush(); }
-        function visibility() { if (document.hidden) hide(); else schedule(); }
+        function visibility() {
+            if (document.hidden) { touching = false; hide(); }
+            else schedule();
+        }
         function leave() {
             measure(true);
             hide();
             disposed = true;
             observer.disconnect();
-            c.removeEventListener('scroll', schedule);
+            c.removeEventListener('scroll', moved);
+            c.removeEventListener('touchstart', touchStart);
+            c.removeEventListener('touchend', touchEnd);
+            c.removeEventListener('touchcancel', touchEnd);
             window.removeEventListener('pagehide', hide);
             document.removeEventListener('visibilitychange', visibility);
         }
         update(data);
         observeRows();
-        c.addEventListener('scroll', schedule, {passive:true});
+        c.addEventListener('scroll', moved, {passive:true});
+        c.addEventListener('touchstart', touchStart, {passive:true});
+        c.addEventListener('touchend', touchEnd, {passive:true});
+        c.addEventListener('touchcancel', touchEnd, {passive:true});
         window.addEventListener('pagehide', hide);
         document.addEventListener('visibilitychange', visibility);
         requestAnimationFrame(() => {

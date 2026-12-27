@@ -13,6 +13,7 @@ import time
 import uuid
 import base64
 import hashlib
+from collections import OrderedDict
 from datetime import datetime, timedelta
 
 from flask import (Flask, Response, abort, g, jsonify, redirect, render_template,
@@ -100,6 +101,11 @@ _MEDIA_RESTORE_WORKERS = 2
 _MEDIA_RESTORE_MAX_PENDING = 8
 _MEDIA_RESTORE_MAX_PER_USER = 2
 _telegram_stream_slots = threading.BoundedSemaphore(2)
+_telegram_avatar_slot = threading.BoundedSemaphore(1)
+_telegram_avatar_cache = OrderedDict()
+_telegram_avatar_cache_lock = threading.Lock()
+_TELEGRAM_AVATAR_CACHE_LIMIT = 4 * 1024 * 1024
+_TELEGRAM_AVATAR_MAX_SIZE = 1024 * 1024
 _media_restore_locks = tuple(threading.Lock() for _ in range(64))
 _media_restore_slots = threading.BoundedSemaphore(_MEDIA_RESTORE_WORKERS)
 _media_restore_jobs = {}
@@ -578,7 +584,7 @@ def _enrich_with_last_message(db, contacts):
         c.last_at = None
         c.last_outgoing = False
         c.last_tg_read = None
-        c.unread_count = 0
+        c.unread_count = 1 if getattr(c, 'manually_unread', False) else 0
         c.presence = None
         c.activity = _chat_activity_for_handles(c.user_id, contact_handles)
         for handle in contact_handles:
@@ -669,7 +675,7 @@ def _enrich_with_last_message(db, contacts):
         for contact_id, count in unread_rows:
             contact = contacts_by_id.get(contact_id)
             if contact is not None:
-                contact.unread_count = int(count or 0)
+                contact.unread_count = max(contact.unread_count, int(count or 0))
 
     # Сортировка: сначала pinned (по времени закрепления, новые pin'ы выше),
     # потом обычные по времени последнего сообщения.
@@ -790,6 +796,12 @@ def _home_unread_summary(db, user_id: int) -> dict:
         bucket = 'muted' if muted_by_contact.get(contact_id) else 'sound'
         summary[bucket] += value
         summary['total'] += value
+    counted = {contact_id for contact_id, count in unread_rows if count}
+    for contact in contacts:
+        if getattr(contact, 'manually_unread', False) and contact.id not in counted:
+            bucket = 'muted' if contact.muted else 'sound'
+            summary[bucket] += 1
+            summary['total'] += 1
     return summary
 
 
@@ -908,15 +920,18 @@ def _mark_contact_read_if_unread(contact, messages, now=None) -> bool:
     входящее. Polling идёт раз в несколько секунд и не должен
     создавать SQLite write-lock, если ничего не изменилось.
     """
+    manually_unread = bool(getattr(contact, 'manually_unread', False))
+    if manually_unread:
+        contact.manually_unread = False
     incoming = [message for message in messages
                 if not bool(getattr(message, 'outgoing', False))]
     if not incoming:
-        return False
+        return manually_unread
     previous = getattr(contact, 'last_read_at', None)
     dated = [getattr(message, 'created_at', None) for message in incoming
              if getattr(message, 'created_at', None) is not None]
     if previous is not None and (not dated or max(dated) <= previous):
-        return False
+        return manually_unread
     contact.last_read_at = now or datetime.now()
     return True
 
@@ -6145,6 +6160,7 @@ def register_routes(app: Flask) -> None:
             return jsonify(error='invalid_message'), 400
         handles = (db.query(MessengerHandle).join(Contact, Contact.id == MessengerHandle.contact_id)
                    .filter(Contact.user_id == owner, Contact.id == contact_id,
+                           MessengerHandle.user_id == owner,
                            MessengerHandle.messenger_name == request.form.get('m')).all())
         msg = (db.query(Messages).filter(Messages.id == mid, Messages.user_id == owner,
                                         Messages.handle_id.in_([h.id for h in handles]),
@@ -6153,15 +6169,32 @@ def register_routes(app: Flask) -> None:
                                             Messages.delivery_status != 'scheduled')).first())
         if not msg or not msg.created_at:
             return jsonify(error='not_found'), 404
-        if any(h.tg_is_forum for h in handles):
-            handles = [h for h in handles if h.tg_is_forum and h.id == msg.handle_id]
-            if not handles or topic != (msg.tg_topic_id or 1):
+        # A merged contact can have multiple identities for the same service.
+        # A read in one identity must never advance another identity's cursor.
+        handles = [h for h in handles if h.id == msg.handle_id]
+        if handles[0].tg_is_forum:
+            if topic != (msg.tg_topic_id or 1):
                 return jsonify(error='invalid_topic'), 400
         elif request.form.get('topic_id'):
             return jsonify(error='invalid_topic'), 400
         advance_cursor(db, handles, topic, msg)
+        contact = db.query(Contact).filter(Contact.id == contact_id,
+                                           Contact.user_id == owner).first()
+        if contact:
+            contact.manually_unread = False
         _mark_synapse_contact_read(db, owner, handles, through=msg.created_at)
+        handle = handles[0]
+        receipt = (handle.tg_chat_id, msg.tg_message_id,
+                   topic if handle.tg_is_forum else None)
+        is_telegram = handle.messenger_name == 'Telegram'
         db.commit()
+        if is_telegram and receipt[0] and receipt[1]:
+            try:
+                from data import telegram_bridge
+                telegram_bridge.queue_read_ack(receipt[0], receipt[1],
+                                               topic_id=receipt[2], user_id=owner)
+            except Exception:  # noqa: BLE001
+                logger.exception('Could not queue Telegram read acknowledgement')
         return jsonify(ok=True)
 
     @app.route('/contacts/<int:contact_id>/messages.json')
@@ -6311,7 +6344,11 @@ def register_routes(app: Flask) -> None:
         # Запросы before_id только листают старую историю. А обычный
         # polling помечает чат прочитанным только если в нём есть
         # новое входящее. Пустой polling больше не берёт write-lock.
-        read_state_changed = False
+        read_state_changed = bool(viewport and not before_id
+                                  and request.args.get('preview') != '1'
+                                  and contact.manually_unread)
+        if read_state_changed:
+            contact.manually_unread = False
         latest_incoming_at = max(
             (message.created_at for message in msgs
              if not bool(getattr(message, 'outgoing', False))
@@ -6336,8 +6373,41 @@ def register_routes(app: Flask) -> None:
                     read_state_changed = (
                         _mark_contact_read_if_unread(contact, msgs)
                         or read_state_changed)
+        read_commit_ok = True
         if read_state_changed:
-            _commit_best_effort(db, 'messages_json.read_state')
+            read_commit_ok = _commit_best_effort(db, 'messages_json.read_state')
+        # Local and Telegram read cursors are distinct. A message viewed in
+        # ghost mode can be locally read while still unread in Telegram; when
+        # ghost is later disabled, a fresh visible-row acknowledgement must
+        # still be sent for it, without advancing unseen messages.
+        from data import telegram_bridge
+        telegram_receipts_enabled = (current_m == 'Telegram'
+                                     and not telegram_bridge.ghost_mode_enabled(user_id))
+        telegram_cursors = {h.id: int(h.tg_read_inbox_max_id or 0) for h in m_handles}
+        if is_forum and topic_id_int and tg_chat_handle is not None:
+            telegram_cursors[tg_chat_handle.id] = int(topic_info.get('read_inbox_max_id') or 0)
+        # Desktop currently marks the loaded history on opening rather than
+        # posting visible rows. Mirror only that loaded incoming cursor, never
+        # pagination, previews, another service or other forum topics.
+        if (read_commit_ok and read_state_due and not before_id
+                and request.args.get('preview') != '1' and telegram_receipts_enabled):
+            latest_by_handle = {}
+            for message in msgs:
+                if (message.handle_id in telegram_cursors and not message.outgoing
+                        and not message.deleted_at and message.tg_message_id
+                        and message.tg_message_id > telegram_cursors[message.handle_id]):
+                    latest_by_handle[message.handle_id] = max(
+                        latest_by_handle.get(message.handle_id, 0), message.tg_message_id)
+            for handle in m_handles:
+                max_id = latest_by_handle.get(handle.id)
+                if max_id and handle.tg_chat_id and (not handle.tg_is_forum or topic_id_int):
+                    try:
+                        telegram_bridge.queue_read_ack(
+                            handle.tg_chat_id, max_id,
+                            topic_id=topic_id_int if handle.tg_is_forum else None,
+                            user_id=user_id)
+                    except Exception:  # noqa: BLE001
+                        logger.exception('Could not queue Telegram read acknowledgement')
         _attach_media(db, msgs + (pinned or []))
         msgs = _without_redundant_max_photo_placeholders(msgs)
         _attach_replies(db, msgs, contact)
@@ -6385,6 +6455,10 @@ def register_routes(app: Flask) -> None:
             'messages': [
                 {'id': m.id, 'sender': m.sender, 'text': m.visible_text,
                  'unread': m.id in unread_ids,
+                 'telegram_unread': bool(telegram_receipts_enabled
+                     and m.handle_id in telegram_cursors and not m.outgoing and not m.deleted_at
+                     and m.tg_message_id is not None
+                     and m.tg_message_id > telegram_cursors[m.handle_id]),
                  'text_html': m.visible_text_html,
                  'messenger_name': m.messenger_name,
                  'album_id': (str(m.tg_grouped_id)
@@ -7835,6 +7909,73 @@ def register_routes(app: Flask) -> None:
                 else 'image/jpeg')
         return Response(raw, mimetype=mime)
 
+    @app.get('/contacts/<int:contact_id>/telegram-avatar')
+    def contact_telegram_avatar(contact_id):
+        """Restore a visible Telegram avatar without filling the disk cache."""
+        from data.contacts import Contact, MessengerHandle
+        from data import telegram_bridge
+        from data.telegram_media_budget import REMOTE_MEDIA_SLOTS
+
+        user_id = session.get('user_id')
+        if not user_id:
+            abort(401)
+        db = get_db()
+        contact = db.query(Contact).filter_by(id=contact_id, user_id=user_id).first()
+        if contact is None:
+            abort(404)
+        handle = (db.query(MessengerHandle)
+                  .filter_by(contact_id=contact.id, user_id=user_id,
+                             messenger_name='Telegram')
+                  .filter(MessengerHandle.tg_chat_id.isnot(None)).first())
+        if handle is None:
+            abort(404)
+        chat_id = handle.tg_chat_id
+        key = (int(user_id), int(contact_id), int(chat_id))
+        with _telegram_avatar_cache_lock:
+            item = _telegram_avatar_cache.get(key)
+            if item and item[0] > time.monotonic():
+                _telegram_avatar_cache.move_to_end(key)
+                return Response(item[1], mimetype='image/jpeg',
+                                headers={'Cache-Control': 'private, max-age=600', 'Vary': 'Cookie',
+                                         'X-Content-Type-Options': 'nosniff'})
+            _telegram_avatar_cache.pop(key, None)
+        if not telegram_bridge.is_configured() or not telegram_bridge.connected_session(user_id):
+            return Response(status=503, headers={'Retry-After': '30', 'Cache-Control': 'no-store'})
+        db.rollback()
+        if not _telegram_avatar_slot.acquire(blocking=False):
+            return Response(status=429, headers={'Retry-After': '5', 'Cache-Control': 'no-store'})
+        if not REMOTE_MEDIA_SLOTS.acquire(blocking=False):
+            _telegram_avatar_slot.release()
+            return Response(status=429, headers={'Retry-After': '5', 'Cache-Control': 'no-store'})
+        try:
+            try:
+                raw = telegram_bridge.download_profile_photo(chat_id, user_id=user_id, timeout=8)
+            except Exception:  # noqa: BLE001
+                return Response(status=503, headers={'Retry-After': '30', 'Cache-Control': 'no-store'})
+        finally:
+            REMOTE_MEDIA_SLOTS.release()
+            _telegram_avatar_slot.release()
+        if not raw or len(raw) > _TELEGRAM_AVATAR_MAX_SIZE:
+            return Response(status=404, headers={'Cache-Control': 'private, max-age=300', 'Vary': 'Cookie'})
+        # A concurrent disconnect or removal must not expose a stale account's photo.
+        db.expire_all()
+        still_owned = (db.query(MessengerHandle.id)
+                       .join(Contact, Contact.id == MessengerHandle.contact_id)
+                       .filter(Contact.id == contact_id, Contact.user_id == user_id,
+                               MessengerHandle.user_id == user_id,
+                               MessengerHandle.messenger_name == 'Telegram',
+                               MessengerHandle.tg_chat_id == chat_id).first())
+        if not still_owned:
+            abort(404)
+        with _telegram_avatar_cache_lock:
+            _telegram_avatar_cache[key] = (time.monotonic() + 600, bytes(raw))
+            _telegram_avatar_cache.move_to_end(key)
+            while sum(len(value[1]) for value in _telegram_avatar_cache.values()) > _TELEGRAM_AVATAR_CACHE_LIMIT:
+                _telegram_avatar_cache.popitem(last=False)
+        return Response(raw, mimetype='image/jpeg',
+                        headers={'Cache-Control': 'private, max-age=600', 'Vary': 'Cookie',
+                                 'X-Content-Type-Options': 'nosniff'})
+
     @app.route('/messages/<int:message_id>/author-photo')
     def message_author_photo(message_id):
         if not session.get('user_id'):
@@ -8181,13 +8322,14 @@ def register_routes(app: Flask) -> None:
             ids = list(dict.fromkeys(int(n) for n in request.form['ids'].split(',')))
         except (ValueError, KeyError):
             return jsonify(error='invalid_ids'), 400
-        if action not in ('read', 'order') or len(ids) > 900 or any(n <= 0 or n >= 2**63 for n in ids):
+        if action not in ('read', 'unread', 'order') or len(ids) > 900 or any(n <= 0 or n >= 2**63 for n in ids):
             return jsonify(error='invalid_request'), 400
         db = get_db()
         rows = {c.id: c for c in db.query(Contact).filter(
             Contact.user_id == owner, Contact.id.in_(ids))}
         if len(rows) != len(ids):
             return jsonify(error='unknown_contact'), 404
+        telegram_receipts = []
         if action == 'order':
             # Permute the selected pins' slots, preserving pins in other filters.
             if not all(c.pinned_at for c in rows.values()):
@@ -8195,6 +8337,9 @@ def register_routes(app: Flask) -> None:
             slots = sorted((c.pinned_at for c in rows.values()), reverse=True)
             for cid, value in zip(ids, slots):
                 rows[cid].pinned_at = value
+        elif action == 'unread':
+            for contact in rows.values():
+                contact.manually_unread = True
         else:
             handles = {h.id:h for h in db.query(MessengerHandle).filter(
                 MessengerHandle.user_id == owner, MessengerHandle.contact_id.in_(ids))}
@@ -8215,11 +8360,36 @@ def register_routes(app: Flask) -> None:
             latest = db.query(ranks).filter(ranks.c.rank == 1).all()
             for msg in latest:
                 advance_cursor(db, [handles[msg.handle_id]], msg.topic_id, msg)
+            # An explicit "mark read" covers each selected identity/topic.
+            # Use only incoming Telegram ids belonging to the authenticated user.
+            telegram_receipts = (db.query(MessengerHandle.tg_chat_id, topic.label('topic_id'),
+                                          func.max(Messages.tg_message_id).label('max_id'))
+                                 .join(Messages, Messages.handle_id == MessengerHandle.id)
+                                 .filter(MessengerHandle.id.in_(handles),
+                                         MessengerHandle.messenger_name == 'Telegram',
+                                         MessengerHandle.tg_chat_id.isnot(None),
+                                         Messages.user_id == owner,
+                                         Messages.outgoing.isnot(True),
+                                         Messages.deleted_at.is_(None),
+                                         Messages.tg_message_id.isnot(None),
+                                         or_(Messages.delivery_status.is_(None),
+                                             Messages.delivery_status != 'scheduled'))
+                                 .group_by(MessengerHandle.tg_chat_id, topic).all())
             _mark_synapse_contact_read(db, owner, handles.values())
             now = datetime.now()
             for contact in rows.values():
                 contact.last_read_at = now
+                contact.manually_unread = False
         db.commit()
+        if telegram_receipts:
+            from data import telegram_bridge
+            for receipt in telegram_receipts:
+                try:
+                    telegram_bridge.queue_read_ack(
+                        receipt.tg_chat_id, receipt.max_id,
+                        topic_id=receipt.topic_id or None, user_id=owner)
+                except Exception:  # noqa: BLE001
+                    logger.exception('Could not queue Telegram read acknowledgement')
         return jsonify(ok=True)
 
     @app.route('/contacts/<int:contact_id>/pin', methods=['POST'])
@@ -10679,6 +10849,7 @@ def register_routes(app: Flask) -> None:
         """Serve Telegram photos and videos without creating a disk copy."""
         from data import telegram_bridge
         from data.attachments import Attachment
+        from data.telegram_media_budget import REMOTE_MEDIA_SLOTS
 
         user_id = session.get('user_id')
         if not user_id:
@@ -10704,11 +10875,16 @@ def register_routes(app: Flask) -> None:
 
         if not _telegram_stream_slots.acquire(blocking=False):
             return 'Слишком много загрузок. Повторите позже.', 429
+        if not REMOTE_MEDIA_SLOTS.acquire(blocking=False):
+            _telegram_stream_slots.release()
+            return Response('Слишком много загрузок. Повторите позже.', status=429,
+                            headers={'Retry-After': '3', 'Cache-Control': 'no-store'})
         released = False
         def release_slot():
             nonlocal released
             if not released:
                 released = True
+                REMOTE_MEDIA_SLOTS.release()
                 _telegram_stream_slots.release()
 
         try:
@@ -10848,6 +11024,7 @@ def register_routes(app: Flask) -> None:
     def telegram_photo_preview(message_id):
         from data import telegram_bridge
         from data.attachments import Attachment
+        from data.telegram_media_budget import REMOTE_MEDIA_SLOTS, REMOTE_PREVIEW_SLOT
 
         owner = session.get('user_id')
         if not owner:
@@ -10870,21 +11047,45 @@ def register_routes(app: Flask) -> None:
         key = f'display-{message_id}-{chat_id}-{tg_id}'
         relative = f'{owner}/tg_previews/{key}.enc'
         path = _safe_media_full_path(relative)
-        with _photo_preview_loads[hash((owner, key)) % len(_photo_preview_loads)]:
-            raw = _read_media_bytes(relative)
-            if raw:
-                _touch_media_access(path)
-            else:
-                raw = (_local_photo_preview(stored_path)
-                       or telegram_bridge.download_photo_preview(chat_id, tg_id, owner))
-                if not raw:
-                    abort(404)
-                message = db.get(Messages, message_id)
-                handle = _telegram_media_restore_handle(db, owner, message, 'image')
-                if not handle or handle.tg_chat_id != chat_id or message.tg_message_id != tg_id:
-                    abort(404)
-                db.rollback()
-                _cache_photo_preview(path, raw)
+        def busy():
+            return Response(status=429, headers={'Retry-After': '2', 'Cache-Control': 'no-store'})
+
+        # Already cached previews never wait behind slow Telegram downloads.
+        raw = _read_media_bytes(relative)
+        if raw:
+            _touch_media_access(path)
+        else:
+            lock = _photo_preview_loads[hash((owner, key)) % len(_photo_preview_loads)]
+            # Never block an HTTP worker on another request for the same photo.
+            if not lock.acquire(blocking=False):
+                return busy()
+            try:
+                raw = _read_media_bytes(relative)
+                if raw:
+                    _touch_media_access(path)
+                else:
+                    if not REMOTE_PREVIEW_SLOT.acquire(blocking=False):
+                        return busy()
+                    try:
+                        if not REMOTE_MEDIA_SLOTS.acquire(blocking=False):
+                            return busy()
+                        try:
+                            raw = (_local_photo_preview(stored_path)
+                                   or telegram_bridge.download_photo_preview(chat_id, tg_id, owner))
+                            if not raw:
+                                abort(404)
+                            message = db.get(Messages, message_id)
+                            handle = _telegram_media_restore_handle(db, owner, message, 'image')
+                            if not handle or handle.tg_chat_id != chat_id or message.tg_message_id != tg_id:
+                                abort(404)
+                            db.rollback()
+                            _cache_photo_preview(path, raw)
+                        finally:
+                            REMOTE_MEDIA_SLOTS.release()
+                    finally:
+                        REMOTE_PREVIEW_SLOT.release()
+            finally:
+                lock.release()
         response = Response(raw, mimetype='image/jpeg')
         response.headers['Cache-Control'] = 'private, max-age=300, must-revalidate'
         response.headers['Vary'] = 'Cookie'

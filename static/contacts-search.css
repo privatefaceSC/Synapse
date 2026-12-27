@@ -1,5 +1,6 @@
 /* Avoid invalidating every chat descendant on each frame of header motion. */
 @property --header-visible { syntax:"<length>"; inherits:false; initial-value:54px }
+@property --folder-open { syntax:"<number>"; inherits:false; initial-value:1 }
 @media (max-width:767.98px) {
     #col-list:has(#mob-head:not([hidden])) .contact-search {
         height:54px; margin:0; top:0; z-index:20;
@@ -31,6 +32,19 @@
         height:var(--header-inset,54px); pointer-events:none;
     }
     #mob-head,#col-list .archive-head,#messenger-folders,#chat-folder-bar,#col-list #mob-player { position:relative; z-index:3 }
+    /* Folders leave with search as the user scrolls; their scrollable width
+       and selected state are kept, so they return on the reverse gesture. */
+    #col-list:not(.mob-editing,.mob-searching) #messenger-folders:not(:empty) {
+        height:calc(43px * var(--folder-open,1)); min-height:0;
+        padding-block:calc(3px * var(--folder-open,1));
+        margin-bottom:calc(4px * var(--folder-open,1));
+        opacity:var(--folder-open,1); overflow-y:hidden;
+    }
+    #col-list:not(.mob-editing,.mob-searching):has(#chat-folder-bar:not([hidden])) #messenger-folders { margin-bottom:0 }
+    #col-list:not(.mob-editing,.mob-searching) #chat-folder-bar:not([hidden]) {
+        height:calc(43px * var(--folder-open,1)); min-height:0;
+        opacity:var(--folder-open,1); overflow-y:hidden;
+    }
     /* With search out of view, the rows continue under the glass controls. */
     #col-list.mob-fold-search:not(.mob-editing,.mob-searching):has(#mob-head:not([hidden]))::before {
         content:""; position:absolute; inset:0 0 auto; height:var(--list-underlay);

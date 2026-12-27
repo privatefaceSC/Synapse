@@ -34,6 +34,12 @@
         max-height:var(--single-photo-height);
         aspect-ratio:var(--photo-ratio, auto 4 / 3);
     }
+    /* A legacy image may have no stored dimensions. Its real size becomes
+       available only on decode; keep the reserved frame stable while reading. */
+    #feed .bubble:not(.media-album-grid *) > .media-img:only-of-type:not([width]):not([data-sent-src]) {
+        width:min(320px, 70vw);
+        aspect-ratio:4 / 3;
+    }
     :is(#feed,.mobile-focus) .bubble:not(.media-album-grid *):has(> .media-img:only-of-type)
         > :is(.text,.bubble-author,.fwd-header,.reply-quote,.reactions-row,.upload-state,.time-row) {
         contain:inline-size;

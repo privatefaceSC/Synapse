@@ -1,0 +1,59 @@
+@media (max-width:767.98px) {
+    .chat-preview-overlay {
+        position:fixed; inset:0; z-index:1499; display:flex; align-items:center;
+        justify-content:center; padding:max(12px,env(safe-area-inset-top)) 12px
+            max(12px,env(safe-area-inset-bottom));
+        background:#0008; -webkit-backdrop-filter:blur(20px) brightness(.65);
+        backdrop-filter:blur(20px) brightness(.65);
+    }
+    .chat-preview-stage { width:min(100%, 410px); max-height:100%; display:flex;
+        flex-direction:column; gap:10px; align-items:stretch; }
+    .chat-preview-card { flex:1 1 43vh; min-height:170px; max-height:53vh;
+        border-radius:28px; overflow:hidden; position:relative; display:flex;
+        flex-direction:column; background:#0b0c14; color:#fff;
+        box-shadow:0 12px 35px #0007; }
+    .chat-preview-header { flex:none; align-self:center; margin:9px 10px 6px;
+        padding:9px 26px; border-radius:25px; max-width:80%; color:#fff;
+        background:#35363bd9; box-shadow:inset 0 1px 2px #ffffff42; text-align:center; }
+    .chat-preview-header strong { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+    .chat-preview-pin { flex:none; display:flex; flex-direction:column; gap:2px;
+        margin:0 10px 6px; padding:8px 14px; border-radius:18px;
+        background:#34343bde; box-shadow:inset 0 1px 2px #ffffff42; font-size:13px; }
+    .chat-preview-pin[hidden] { display:none; }
+    .chat-preview-pin span { color:#b5b5bb; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .chat-preview-scroll { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+        -webkit-overflow-scrolling:touch; padding:3px 10px 12px; }
+    .chat-preview-status { text-align:center; color:#aaa; font-size:13px; }
+    .chat-preview-status:empty { display:none; }
+    .chat-preview-row { display:flex; justify-content:flex-start; margin:4px 0; }
+    .chat-preview-row.outgoing { justify-content:flex-end; }
+    .chat-preview-bubble { max-width:84%; background:#242333; padding:8px 10px;
+        border-radius:14px; overflow:hidden; font-size:14px; line-height:1.28;
+        overflow-wrap:anywhere; white-space:pre-wrap; }
+    .chat-preview-row.outgoing .chat-preview-bubble { background:#27578b; }
+    .chat-preview-author { color:#8db8ff; font-size:12px; margin-bottom:3px; }
+    .chat-preview-date { display:table; margin:8px auto; padding:3px 9px;
+        border-radius:20px; background:#454450c9; font-size:11px; }
+    .chat-preview-time { display:block; float:right; color:#aaaab1; font-size:10px; margin:3px 0 0 9px; }
+    .chat-preview-image { display:block; width:100%; max-height:150px; aspect-ratio:4/3; object-fit:cover;
+        border-radius:9px; margin-bottom:4px; background:#333; }
+    .popover-menu.contact-context-menu.chat-preview-actions {
+        position:relative; z-index:auto; align-self:flex-end; left:auto!important; top:auto!important;
+        display:flex; flex-direction:column; width:min(82%, 285px); min-width:220px;
+        max-height:min(45vh, 370px); padding:7px; border:1px solid #ffffff27;
+        border-radius:24px; background:#292a2def; box-shadow:inset 0 1px 2px #ffffff25,0 12px 30px #0006;
+        -webkit-backdrop-filter:blur(25px); backdrop-filter:blur(25px); color:#fff; }
+    .chat-preview-actions button { min-height:39px; padding:7px 12px; border-radius:10px;
+        font-size:15px; line-height:1.16; gap:14px; color:#fff!important; }
+    .chat-preview-actions button.danger { color:#ff5b56!important; }
+    .chat-preview-actions .menu-ico { width:21px; height:21px; }
+    .chat-preview-actions .menu-divider { background:#ffffff25!important; margin:5px 8px; }
+    .chat-preview-actions .folder-btn { order:-3; }
+    .chat-preview-actions .read-btn { order:-2; }
+    .chat-preview-actions .pin-btn { order:-1; }
+    [data-bs-theme=light] .chat-preview-overlay { background:#0005; }
+    [data-bs-theme=light] .popover-menu.contact-context-menu.chat-preview-actions { background:#f6f6f8ef; border-color:#0002; }
+    [data-bs-theme=light] .chat-preview-actions button { color:#17171b!important; }
+    [data-bs-theme=light] .chat-preview-actions button.danger { color:#d63832!important; }
+    [data-bs-theme=light] .chat-preview-actions .menu-divider { background:#0002!important; }
+}

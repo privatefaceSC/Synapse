@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 11
-_POSTGRES_SCHEMA_VERSION = 9
+_SCHEMA_VERSION = 12
+_POSTGRES_SCHEMA_VERSION = 10
 
 
 @contextmanager
@@ -148,6 +148,8 @@ def _init_postgresql_schema(engine):
         SqlAlchemyBase.metadata.create_all(conn)
         conn.exec_driver_sql(
             "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS private_note TEXT")
+        conn.exec_driver_sql(
+            "ALTER TABLE contacts ADD COLUMN IF NOT EXISTS manually_unread BOOLEAN")
         conn.exec_driver_sql(
             "ALTER TABLE messages ADD COLUMN IF NOT EXISTS favorite BOOLEAN")
         conn.exec_driver_sql(
@@ -285,6 +287,7 @@ def _apply_light_migrations(engine):
                      ("author_avatar_path", "VARCHAR")],
         "contacts": [("avatar_path", "VARCHAR"),
                      ("private_note", "TEXT"),
+                     ("manually_unread", "BOOLEAN"),
                      ("pinned_at", "DATETIME"),
                      ("muted", "BOOLEAN"),
                      ("archived", "BOOLEAN"),

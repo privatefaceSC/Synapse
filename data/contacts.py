@@ -16,6 +16,8 @@ class Contact(SqlAlchemyBase):
     private_note = sqlalchemy.Column(EncryptedText(), nullable=True)
     created_at = sqlalchemy.Column(sqlalchemy.DateTime, default=datetime.datetime.now, nullable=False)
     last_read_at = sqlalchemy.Column(sqlalchemy.DateTime, nullable=True)
+    # Ручная отметка чата не меняет сообщения и курсоры внешних сервисов.
+    manually_unread = sqlalchemy.Column(sqlalchemy.Boolean, nullable=True, default=False)
     # Относительный путь к зашифрованному фото профиля (из Telegram).
     avatar_path = sqlalchemy.Column(sqlalchemy.String, nullable=True)
     # Закреплённый сверху списка: NULL = не закреплён, иначе момент закрепления

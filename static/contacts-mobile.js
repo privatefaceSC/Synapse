@@ -242,12 +242,17 @@
         cancelHold();
         const wrap = e.target.closest('.contact-row-wrap');
         if (!active() || !wrap || e.button || e.target.closest('button')) return;
-        const g = gesture = {wrap, x:e.clientX, y:e.clientY, top:list.scrollTop};
+        const g = gesture = {wrap, id:wrap.dataset.contactId, x:e.clientX, y:e.clientY, top:list.scrollTop};
         g.timer = setTimeout(() => {
-            if (!g.cancelled && wrap.isConnected && g.top === list.scrollTop) {
+            // Polling may replace a row during the hold. Only continue when
+            // the same chat is still underneath the finger afterwards.
+            const current = document.elementFromPoint(g.x,g.y)?.closest('.contact-row-wrap');
+            if (!g.cancelled && current?.dataset.contactId === g.id &&
+                current.isConnected && g.top === list.scrollTop) {
+                g.wrap = current;
                 g.cancelled = true;
                 consumeHold();
-                window.openContactMenu($('.contact-kebab',wrap), wrap.dataset.contactId);
+                window.openContactMenu($('.contact-kebab',current), g.id);
             }
         }, 520);
         if (column.classList.contains('mob-editing')) cancelHold();
@@ -300,14 +305,27 @@
     // list keeps each pixel of header collapse from moving the rows twice.
     const ribbon = $('#mob-stories'), title = $('#mob-title'), archive = $('#mob-archive');
     const searchBar = $('.contact-search',column);
+    const messengerBar = $('#messenger-folders'), folderBar = $('#chat-folder-bar');
     const storyHeight = 94, searchHeight = 54, archiveHeight = 78;
     const clamp = (n, max) => Math.min(max, Math.max(0, n));
+    function storyDistance(distance) {
+        if (ribbon.hidden) return 0;
+        const extra = Math.max(0, distance - storyHeight);
+        return Math.min(distance,storyHeight) + 38 * extra / (extra + 70);
+    }
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     let pullStart, stories = 0, archived = 0, settle, cleanup, passed = 0, lastY = -1;
+    function folderHeights() {
+        const rail = folderBar && !folderBar.hidden ? 43 : 0;
+        return {rail, messenger: messengerBar && messengerBar.childElementCount ? 43 + (rail ? 0 : 4) : 0};
+    }
     function layoutHeader(y) {
+        const {messenger, rail} = folderHeights();
         const story = clamp(stories - y,stories);
         const search = clamp(stories + searchHeight - y,searchHeight);
-        const row = clamp(stories + searchHeight + archived - y,archived);
+        const messengerVisible = clamp(stories + searchHeight + messenger - y,messenger);
+        const railVisible = clamp(stories + searchHeight + messenger + rail - y,rail);
+        const row = clamp(stories + searchHeight + messenger + rail + archived - y,archived);
         if (title) {
             const progress = clamp(story / storyHeight,1);
             ribbon.style.setProperty('--mob-pull',progress);
@@ -318,9 +336,11 @@
             archive.style.setProperty('--archive-shift', (row - archiveHeight) + 'px');
         }
         searchBar.style.setProperty('--shown',search / searchHeight);
+        messengerBar?.style.setProperty('--folder-open', messenger ? messengerVisible / messenger : 1);
+        folderBar?.style.setProperty('--folder-open', rail ? railVisible / rail : 1);
         column.classList.toggle('mob-fold-search',search === 0);
-        list.style.setProperty('--header-inset', (stories + searchHeight + archived) + 'px');
-        list.style.setProperty('--header-visible', (story + search + row) + 'px');
+        list.style.setProperty('--header-inset', (stories + searchHeight + messenger + rail + archived) + 'px');
+        list.style.setProperty('--header-visible', (story + search + messengerVisible + railVisible + row) + 'px');
         lastY = y;
     }
     // Reclaim the space for dismissed rows only once momentum has ended.
@@ -343,17 +363,29 @@
         const y = Math.max(0,list.scrollTop);
         if (y === lastY) return;
         if (passed && y < lastY) return forgetPassed();
-        if (y >= stories + searchHeight + archived) passed = stories + archived;
+        const {messenger, rail} = folderHeights();
+        if (y >= stories + searchHeight + messenger + rail + archived) passed = stories + archived;
         else if (y >= stories) passed = stories;
         if (passed && !('onscrollend' in list)) {
             clearTimeout(cleanup);
             cleanup = setTimeout(forgetPassed,180);
         }
-        if (Math.min(y,lastY) < stories + searchHeight + archived) layoutHeader(y);
+        if (Math.min(y,lastY) < stories + searchHeight + messenger + rail + archived) layoutHeader(y);
         else lastY = y;
     }
     list.addEventListener('scroll', scrollHeader,{passive:true});
     list.addEventListener('scrollend',forgetPassed);
+    let foldersFrame = 0;
+    const syncFolders = () => {
+        if (foldersFrame) return;
+        foldersFrame = requestAnimationFrame(() => {
+            foldersFrame = 0;
+            if (active() && !headerPaused()) layoutHeader(Math.max(0,list.scrollTop));
+        });
+    };
+    if (messengerBar) new MutationObserver(syncFolders).observe(messengerBar, {childList:true});
+    if (folderBar) new MutationObserver(syncFolders).observe(folderBar, {attributeFilter:['hidden']});
+    syncFolders();
     // Editing, searching and opening a chat may clamp scrollTop while the
     // header is paused. Resync before painting the list on return.
     let paused = headerPaused();
@@ -410,7 +442,16 @@
         forgetPassed();
         if (list.scrollTop > 1) return;
         const {clientX:x,clientY:y} = event.touches[0];
-        pullStart = {x,y,stories,archived,peak:0};
+        // Map the current header to one continuous pull distance.  In
+        // particular, a second pull from an open archive must start from the
+        // open position instead of jumping back to the story-only threshold.
+        const threshold = ribbon.hidden ? 64 : storyHeight + 86;
+        const stretch = Math.max(0, stories - storyHeight);
+        const extra = stretch >= 38 ? 10000 : 70 * stretch / (38 - stretch);
+        const distance = archived > 0
+            ? threshold + 60 * archived / archiveHeight
+            : Math.min(stories, storyHeight) + extra;
+        pullStart = {x,y,stories,archived,distance};
     }, {passive:true});
     list.addEventListener('touchmove', event => {
         if (!pullStart || event.touches.length !== 1) return;
@@ -428,33 +469,22 @@
             cancelGesture();
         }
         if (event.cancelable) event.preventDefault();
-        // A reversal during the same touch must follow the same order as
-        // lifting the finger and starting a fresh upward scroll.
-        if (pullStart.peak && dy < pullStart.peak) {
-            const remaining = pullStart.spread - (pullStart.peak - dy);
-            stories = Math.max(0,remaining);
-            let y = Math.max(0,-remaining);
-            if (y >= searchHeight + archiveHeight) pullStart.dismissed = true;
-            archived = pullStart.dismissed ? 0 : archiveHeight;
-            if (pullStart.dismissed) y = Math.max(0,y - archiveHeight);
-            layoutHeader(y);
-            list.scrollTop = y;
-            return;
-        }
-        // After the avatars spread, stretch the strip with resistance before
-        // revealing the archive. Without stories the archive is still reachable.
-        const distance = Math.max(0,pullStart.stories + dy - 6);
-        const extra = Math.max(0,distance - storyHeight);
-        stories = ribbon.hidden ? 0 : Math.min(distance,storyHeight) + 38 * extra / (extra + 70);
+        // A single distance drives both expansion and reversal.  This avoids
+        // snapping the archive fully open when the finger reverses mid-pull.
+        const rawDistance = pullStart.distance + dy - 6;
+        const distance = Math.max(0,rawDistance);
         const threshold = ribbon.hidden ? 64 : storyHeight + 86;
-        // A second pull may interrupt a partially settled row. Keep expanding
-        // from that point instead of treating a fractional height as fully open.
-        archived = Math.max(pullStart.archived,archiveHeight * clamp((distance-threshold) / 60,1));
-        if (archived >= archiveHeight) {
-            pullStart.peak = dy;
-            pullStart.spread = stories;
+        archived = archiveHeight * clamp((distance-threshold) / 60,1);
+        stories = storyDistance(distance);
+        if (pullStart.archived > 0) {
+            // Settling returns the strip to its normal height even while the
+            // archive stays open. Preserve that exact height on the next pull.
+            const offset = pullStart.stories - storyDistance(pullStart.distance);
+            stories += offset * clamp(archived / pullStart.archived,1);
         }
-        layoutHeader(0);
+        const y = Math.max(0,-rawDistance);
+        layoutHeader(y);
+        if (list.scrollTop !== y) list.scrollTop = y;
     }, {passive:false});
     function endPull(event) {
         if (pullStart?.dragging) {

@@ -4,6 +4,7 @@
 {% block title %}{% if selected %}{{ selected.display_name }}{% else %}Контакты{% endif %}{% endblock %}
 
 {% block body %}
+<script src="{{ url_for('static', filename='contacts-photo-preview-retry.js') }}"></script>
 <script>
     // Блокируем скролл body, чтобы прокрутка списка слева не уезжала со
     // всем экраном. Снимаем при уходе со страницы — если когда-нибудь
@@ -1564,9 +1565,12 @@
         background: rgba(15,23,42,.06);
         transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
+    /* Older Telegram photos may lack dimensions. Reserve a stable frame so
+       loading their thumbnail cannot resize a row while the user is reading. */
+    .bubble .media-img:not([width]),
     .bubble .media-img[data-restore-url] {
         width: min(420px, 70vw);
-        aspect-ratio: auto 4 / 3;
+        aspect-ratio: 4 / 3;
         background: rgba(119,144,165,.16);
     }
     .bubble .media-img[data-restore-url][width] {
@@ -2624,6 +2628,10 @@
         display: block; width: 100%; max-height: calc(88vh - 64px);
         background: #000; border-radius: 12px; object-fit: contain;
         box-shadow: 0 24px 70px rgba(0,0,0,.65);
+    }
+    .video-lightbox .vl-retry:not([hidden]) {
+        align-self:center; padding:10px 16px; border:1px solid #ffffff44;
+        border-radius:18px; background:#282c34; color:#fff; cursor:pointer;
     }
     .video-lightbox .vl-topbar {
         position: fixed; left: 18px; right: 18px; top: 16px; z-index: 2;
@@ -4299,6 +4307,7 @@
 </style>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-mobile.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-chat-preview.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-search.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-ribbon.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-archive.css') }}">
@@ -5054,6 +5063,7 @@
     </div>
     <div class="vl-shell">
         <video id="vl-video" controls playsinline preload="metadata"></video>
+        <button type="button" class="vl-retry" id="vl-retry" hidden>Не удалось загрузить видео · Повторить</button>
     </div>
 </div>
 
@@ -5973,6 +5983,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     const modalVideo = document.getElementById('vl-video');
     const closeBtn = document.getElementById('vl-close');
     const fullscreenBtn = document.getElementById('vl-fullscreen');
+    const retryBtn = document.getElementById('vl-retry');
     const rateBtns = modal ? modal.querySelectorAll('.vl-rate') : [];
 
     function fmtTime(value) {
@@ -6013,6 +6024,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function openVideoModal(src, currentTime) {
         if (!modal || !modalVideo || !src) return;
+        if (retryBtn) retryBtn.hidden = true;
         modalVideo.src = src;
         const startAt = currentTime || 0;
         const seek = () => {
@@ -6030,6 +6042,18 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     window.openProfileVideo = openVideoModal;
+    if (modalVideo && retryBtn) {
+        modalVideo.addEventListener('error', () => {
+            if (modal.classList.contains('open')) retryBtn.hidden = false;
+        });
+        modalVideo.addEventListener('loadedmetadata', () => { retryBtn.hidden = true; });
+        retryBtn.addEventListener('click', () => {
+            retryBtn.hidden = true;
+            modalVideo.load();
+            const attempt = modalVideo.play();
+            if (attempt?.catch) attempt.catch(() => {});
+        });
+    }
     function closeVideoModal() {
         if (!modal || !modalVideo) return;
         modal.classList.remove('open');
@@ -6833,6 +6857,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function closeOpenMenu() {
         if (window.synapseFolderMenu) window.synapseFolderMenu.close();
+        window.synapseChatPreview?.close();
         if (openMenu) {
             openMenu.remove();
             openMenu = null;
@@ -6860,13 +6885,17 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const isPinned = wrap.dataset.pinned === '1';
         const isMuted = wrap.dataset.muted === '1';
         const isArchived = wrap.dataset.archived === '1';
+        const isUnread = Number(wrap.dataset.unreadCount || 0) > 0;
         menu.innerHTML =
+            '<button class="read-btn" type="button">'
+                + window.synapseIcon('message-circle', 'menu-ico')
+                + (isUnread ? 'Пометить прочитанным' : 'Пометить как новое') + '</button>' +
             '<button class="pin-btn" type="button">'
                 + window.synapseIcon(isPinned ? 'pin-off' : 'pin', 'menu-ico')
                 + (isPinned ? 'Открепить' : 'Закрепить') + '</button>' +
             '<button class="mute-btn" type="button">'
                 + window.synapseIcon(isMuted ? 'bell' : 'bell-off', 'menu-ico')
-                + (isMuted ? 'Включить звук' : 'Без звука') + '</button>' +
+                + (isMuted ? 'Включить уведомления' : 'Выключить уведомления') + '</button>' +
             '<button class="archive-btn" type="button">'
                 + window.synapseIcon(isArchived ? 'archive-restore' : 'archive', 'menu-ico')
                 + (isArchived ? 'Вернуть из архива' : 'Архивировать') + '</button>' +
@@ -6881,11 +6910,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 + window.synapseIcon('trash', 'menu-ico') + 'Удалить</button>';
         document.body.appendChild(menu);
         openMenu = menu;
-        const anchorRect = button.getBoundingClientRect();
-        menu.style.left = Math.max(8, Math.min(anchorRect.left,
-            window.innerWidth - menu.offsetWidth - 8)) + 'px';
-        menu.style.top = Math.max(8, Math.min(anchorRect.bottom + 4,
-            window.innerHeight - menu.offsetHeight - 8)) + 'px';
+        if (!(window.mobileChats?.active() && window.synapseChatPreview?.open(menu, wrap, contactId, closeOpenMenu))) {
+            const anchorRect = button.getBoundingClientRect();
+            menu.style.left = Math.max(8, Math.min(anchorRect.left,
+                window.innerWidth - menu.offsetWidth - 8)) + 'px';
+            menu.style.top = Math.max(8, Math.min(anchorRect.bottom + 4,
+                window.innerHeight - menu.offsetHeight - 8)) + 'px';
+        }
         const messengers = (wrap.dataset.messengers || '').split(',')
             .map(value => value.trim()).filter(Boolean);
         let activeMessenger = '';
@@ -6894,6 +6925,25 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             contactId, messengers, messenger: activeMessenger,
         });
 
+        menu.querySelector('.read-btn').addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const action = isUnread ? 'read' : 'unread';
+            closeOpenMenu();
+            try {
+                const r = await fetch('/contacts/list-action', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: {'X-Requested-With': 'XMLHttpRequest'},
+                    body: new URLSearchParams({action, ids: String(contactId)}),
+                });
+                if (!r.ok) throw new Error('Не удалось изменить отметку чата');
+                wrap.dataset.unreadCount = isUnread ? '0' : '1';
+                if (isUnread) wrap.querySelector('.badge-unread')?.remove();
+                window.refreshContactsNow?.();
+            } catch (_) {
+                if (window.mobileChats?.toast) window.mobileChats.toast('Не удалось изменить отметку чата');
+                else alert('Не удалось изменить отметку чата');
+            }
+        });
         menu.querySelector('.pin-btn').addEventListener('click', (e) => {
             e.stopPropagation();
             togglePin(contactId, wrap);
@@ -7089,6 +7139,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     document.addEventListener('click', (e) => {
         if (!openMenu) return;
         if (openMenu.contains(e.target)) return;
+        if (window.synapseChatPreview?.contains(e.target)) return;
         if (e.target.closest('.contact-folder-submenu, .contact-kebab')) return;
         closeOpenMenu();
     });
@@ -7923,6 +7974,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     let lastSig = '';
     let navToken = 0;
     let contactLoadController = null;
+    let contactSyncController = null;
     let pollTimer = null;
     let typingTimer = null;
     let scrollDateTimer = null;
@@ -9910,6 +9962,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             setPinnedMessages(data.pinned_messages || []);
             const sig = messagePollSignature(data.messages);
             if (sig !== lastSig) {
+                const activeReading = reading;
+                if (activeReading && !(await activeReading.waitForScrollIdle())) return;
+                if (pollToken !== navToken || String(idAtStart) !== String(currentContactId)) return;
                 const stick = reading
                     ? !reading.more && scrollEl().scrollHeight - scrollEl().scrollTop
                         - scrollEl().clientHeight < 3
@@ -10186,6 +10241,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
             const incoming = data.messages || [];
             if (incoming.length) {
+                const activeReading = reading;
+                if (activeReading && !(await activeReading.waitForScrollIdle())) return;
+                if (pageToken !== navToken || c !== document.getElementById('messages-container')) return;
                 const scrollAnchor = captureScrollAnchor(c);
                 olderMessages = incoming.concat(olderMessages);
                 hasOlderMessages = !!data.has_older;
@@ -10260,6 +10318,48 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         feed.replaceChildren(loading);
     }
 
+    // Display locally stored history first. Channel/topic metadata can require
+    // a slow Telegram round trip and must not hold the navigation screen open.
+    function syncOpenedChat(url, parts, sync, token) {
+        const controller = contactSyncController = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        const query = new URLSearchParams(parts.map(part => {
+            const cut = part.indexOf('=');
+            return [part.slice(0, cut), decodeURIComponent(part.slice(cut + 1))];
+        }));
+        const [name, value] = sync.split('=');
+        query.set(name, value);
+        fetch(url + '?' + query, {credentials:'same-origin', signal:controller.signal})
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (!data || token !== navToken || !feed.querySelector('#messages-container')) return;
+                const contact = data.contact;
+                if (!contact) return;
+                const control = feed.querySelector('#composer,.channel-notice');
+                const hasComposer = !!control && control.id === 'composer';
+                if (hasComposer !== !!contact.can_reply) {
+                    // Never destroy an in-progress draft or attachment.
+                    const editing = hasComposer && (control.querySelector('#composer-text')?.value ||
+                        pendingFiles.length || replyTarget || pendingForward || control.contains(document.activeElement));
+                    if (!editing) {
+                        const html = renderComposer(contact);
+                        if (control) {
+                            if (html) control.outerHTML = html;
+                            else control.remove();
+                        } else if (html) feed.insertAdjacentHTML('beforeend', html);
+                        restoreComposerDraft(feed.querySelector('#composer'));
+                        renderForwardBanner();
+                    }
+                }
+                setPinnedMessages(data.pinned_messages || []);
+                scheduleMessagePoll(0);
+            }).catch(() => {})
+            .finally(() => {
+                clearTimeout(timeout);
+                if (contactSyncController === controller) contactSyncController = null;
+            });
+    }
+
     async function openContact(id, messenger, opts) {
         opts = opts || {};
         leaveReading();
@@ -10270,6 +10370,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const token = ++navToken;
         clearOutgoingActivity();
         if (contactLoadController) contactLoadController.abort();
+        if (contactSyncController) contactSyncController.abort();
         let loadController;
         currentContactId = String(id);
         currentMessenger = messenger || null;
@@ -10316,11 +10417,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         try {
             // A response can stall even after HTTP headers arrive. Bound the
             // entire read, including JSON, and retry a transient mobile failure
-            // once against stored messages without another Telegram sync.
+            // once against stored messages. Telegram sync runs after display.
             let data;
             for (let attempt = 0; attempt < 2; attempt++) {
-                const parts = !attempt && sync ? [...qsParts, sync] : qsParts;
-                const qs = parts.length ? '?' + parts.join('&') : '';
+                const qs = qsParts.length ? '?' + qsParts.join('&') : '';
                 loadController = contactLoadController = new AbortController();
                 const timeout = setTimeout(() => loadController.abort(), useViewport && !attempt ? 6000 : 12000);
                 let response;
@@ -10381,6 +10481,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 requestAnimationFrame(() => { if (token === navToken) scrollToBottomSticky(); });
             }
             startPolling();
+            if (sync && (currentTopicId || data.contact.chat_type === 'channel')) {
+                syncOpenedChat(url, qsParts, sync, token);
+            }
             if (opts.push !== false) {
                 const hash = opts.scrollToMessageId
                     ? '#msg-' + opts.scrollToMessageId : '';
@@ -10430,6 +10533,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         navToken += 1;
         if (contactLoadController) contactLoadController.abort();
         contactLoadController = null;
+        if (contactSyncController) contactSyncController.abort();
+        contactSyncController = null;
         currentContactId = null;
         currentTopicId = null;
         lastSig = '';
@@ -11667,8 +11772,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         });
     }
 
-    function uploadFormData(url, formData, onProgress, timeoutMs) {
-        if (!window.XMLHttpRequest) {
+    function uploadFormData(url, formData, onProgress, timeoutMs, preferFetch) {
+        // After an unconfirmed upload, try the other transport. Message sends
+        // check their receipt first; staged album parts have stable keys.
+        if (preferFetch || !window.XMLHttpRequest) {
             return fetchWithTimeout(url, {
                 method: 'POST', credentials: 'same-origin',
                 headers: {'X-Requested-With': 'XMLHttpRequest'},
@@ -11789,13 +11896,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 : {ok: true, messages, scheduled: messages.some(m => m.scheduled)};
             return {ok: true, status: 200, data};
         };
-        const attempt = async () => {
+        const attempt = async (attemptNumber) => {
             if (items[0].submitted) {
                 const prior = await receipt(true);
                 if (prior) return prior;
             }
             items[0].submitted = true;
-            return request();
+            return request(attemptNumber || 0);
         };
         try {
             const response = mediaTools
@@ -11860,9 +11967,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             return fd;
         };
         try {
-            const uploadRequest = () => uploadFormData(
+            const uploadRequest = attemptNumber => uploadFormData(
                 '/contacts/' + cid + '/send', buildFormData(),
-                opts.onProgress, 180000);
+                opts.onProgress, 180000, attemptNumber > 0);
             const r = await requestMediaDelivery(form, [item], uploadRequest, 3, 700);
             const data = r.data;
             if (r.ok && data.ok) {
@@ -12212,7 +12319,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     }
                     return stageFd;
                 };
-                const stageRequest = () => uploadFormData(
+                const stageRequest = attemptNumber => uploadFormData(
                     '/contacts/' + form.dataset.contactId
                         + '/stage-album-file',
                     buildStageFormData(),
@@ -12225,7 +12332,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                         items.forEach(row =>
                             updateOptimisticUploadProgress(row, overall));
                     },
-                    300000);
+                    300000, attemptNumber > 0);
                 const stageResponse = mediaTools
                     ? await mediaTools.requestWithRetry(stageRequest, {
                         maxAttempts: 5, delayMs: 1200,
@@ -12272,9 +12379,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
         items.forEach(item => updateOptimisticUploadProgress(item, 94));
         try {
-            const requestAlbum = () => uploadFormData(
+            const requestAlbum = attemptNumber => uploadFormData(
                 '/contacts/' + form.dataset.contactId + '/send-album',
-                buildAlbumFormData(), null, 180000);
+                buildAlbumFormData(), null, 180000, attemptNumber > 0);
             const response = await requestMediaDelivery(form, items, requestAlbum, 4, 1200);
             const data = response.data;
             if (!response.ok || !data.ok
@@ -14105,7 +14212,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 const img = document.createElement('img');
                 img.className = 'pb-thumb';
                 img.alt = '';
-                img.onerror = () => img.remove();
+                img.onerror = () => {
+                    // A temporarily busy Telegram preview is retried by the
+                    // shared thumbnail loader; keep this node for that retry.
+                    if (!/\/messages\/\d+\/telegram-media\/preview(?:\?|$)/.test(img.src)) img.remove();
+                };
                 img.src = cur.thumbnail;
                 thumb?.remove();
                 body.before(img);
@@ -16394,7 +16505,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     window.__skillwoodOpenProfile = open;
 })();
 </script>
+<script src="{{ url_for('static', filename='contacts-chat-preview.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-mobile.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-avatar-restore.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-folders.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-reactions.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-search.js') }}"></script>

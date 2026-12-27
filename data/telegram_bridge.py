@@ -38,6 +38,10 @@ _loop = None
 _thread = None
 _client = None
 _clients = {}
+_settings_lock = threading.RLock()
+_read_ack_lock = threading.RLock()
+_read_ack_pending = {}
+_ghost_generations = {}
 _handler_registered = False
 _handler_registered_users = set()
 _refresh_task = None  # legacy alias for the owner account
@@ -222,13 +226,14 @@ def _skip_archived():
 def update_filters(skip_muted=None, skip_archived=None, user_id=None):
     """Меняет настройки фильтрации (из веб-панели) и сразу пересобирает
     кэш, чтобы изменение применилось без перезапуска сервера."""
-    s = _load_settings()
-    if skip_muted is not None:
-        s["sync_muted"] = True
-        s["skip_muted"] = True
-    if skip_archived is not None:
-        s["skip_archived"] = bool(skip_archived)
-    _save_settings(s)
+    with _settings_lock:
+        s = _load_settings()
+        if skip_muted is not None:
+            s["sync_muted"] = True
+            s["skip_muted"] = True
+        if skip_archived is not None:
+            s["skip_archived"] = bool(skip_archived)
+        _save_settings(s)
     if _state_for(user_id)["authorized"]:
         try:
             _call(_refresh_filter_cache(user_id), timeout=30)
@@ -236,22 +241,40 @@ def update_filters(skip_muted=None, skip_archived=None, user_id=None):
             _state_for(user_id)["error"] = f"filter: {exc}"
 
 
-def ghost_mode_enabled() -> bool:
-    """True — мы НЕ шлём Telegram'у никаких сигналов о том, что мы читаем
-    или печатаем (read receipts, typing, online-пинг). Поведение по
-    умолчанию — True: код моста и так не вызывает `send_read_acknowledge`/
-    `set_typing`, флаг просто фиксирует «режим призрак» как осознанный
-    выбор и страхует от случайных будущих вызовов."""
-    s = _load_settings()
-    if "ghost_mode" in s:
-        return bool(s["ghost_mode"])
-    return _env_flag("TELEGRAM_GHOST_MODE", True)
+def ghost_mode_enabled(user_id=None) -> bool:
+    """Read receipts are opt-in per account; legacy owner setting is kept."""
+    owner = _normalize_user_id(user_id)
+    with _settings_lock:
+        s = _load_settings()
+        per_user = s.get("ghost_mode_by_user")
+        if isinstance(per_user, dict) and str(owner) in per_user:
+            return bool(per_user[str(owner)])
+        if owner == _owner_user_id():
+            if "ghost_mode" in s:
+                return bool(s["ghost_mode"])
+            return _env_flag("TELEGRAM_GHOST_MODE", True)
+        return True
 
 
 def set_ghost_mode(enabled: bool, user_id=None):
-    s = _load_settings()
-    s["ghost_mode"] = bool(enabled)
-    _save_settings(s)
+    owner = _normalize_user_id(user_id)
+    # Serialise with the queue check; queued work is cancelled when ghost is
+    # enabled and rechecks the setting again before any Telegram read call.
+    with _read_ack_lock:
+        with _settings_lock:
+            s = _load_settings()
+            per_user = s.get("ghost_mode_by_user")
+            if not isinstance(per_user, dict):
+                per_user = {}
+            per_user[str(owner)] = bool(enabled)
+            s["ghost_mode_by_user"] = per_user
+            _save_settings(s)
+        _ghost_generations[owner] = _ghost_generations.get(owner, 0) + 1
+        pending = [entry.get("future") for key, entry in _read_ack_pending.items()
+                   if key[0] == owner] if enabled else []
+    for future in pending:
+        if future:
+            future.cancel()
 
 
 def _state_for(user_id=None):
@@ -1291,6 +1314,132 @@ def _dialog_folder_lock_for(owner):
 
 def _lifecycle_token(owner):
     return int(_lifecycle_generation.get(_normalize_user_id(owner), 0))
+
+
+def _read_ack_allowed(owner, generation, lifecycle):
+    with _read_ack_lock:
+        return (_ghost_generations.get(owner, 0) == generation
+                and _lifecycle_token(owner) == lifecycle
+                and not ghost_mode_enabled(owner))
+
+
+async def _send_read_ack(owner, peer_id, message_id, topic_id, generation, lifecycle):
+    """Send only the visible cursor, rechecking privacy after network waits."""
+    if not _read_ack_allowed(owner, generation, lifecycle):
+        return False
+    client = await _get_client(owner)
+    if not await client.is_user_authorized():
+        raise RuntimeError('Telegram account is not authorized')
+    peer = await client.get_input_entity(peer_id)
+    if not _read_ack_allowed(owner, generation, lifecycle):
+        return False
+    if topic_id is None:
+        await client.send_read_acknowledge(peer, max_id=message_id)
+        try:
+            await asyncio.to_thread(_remember_telegram_inbox_reads,
+                                    owner, {peer_id: message_id})
+        except Exception:  # noqa: BLE001
+            logger.exception('Could not store confirmed Telegram read cursor')
+    else:
+        # A forum topic is a thread. Reading the enclosing channel would mark
+        # unrelated topics read, so its root and cursor must both be explicit.
+        from telethon.tl.functions.messages import ReadDiscussionRequest
+        await client(ReadDiscussionRequest(peer=peer, msg_id=topic_id,
+                                           read_max_id=message_id))
+        topic = cached_forum_topic(peer_id, topic_id, owner)
+        if topic:
+            topic['read_inbox_max_id'] = max(
+                int(topic.get('read_inbox_max_id') or 0), message_id)
+    return True
+
+
+async def _drain_read_acks(key, entry):
+    owner, peer_id, topic_id = key
+    failures = 0
+    try:
+        while True:
+            with _read_ack_lock:
+                if (_read_ack_pending.get(key) is not entry or
+                        not _read_ack_allowed(owner, entry['generation'], entry['lifecycle'])):
+                    return
+                message_id = entry['max_id']
+            try:
+                sent = await _send_read_ack(owner, peer_id, message_id, topic_id,
+                                            entry['generation'], entry['lifecycle'])
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                failures += 1
+                logger.warning('Telegram read acknowledgement failed for user_id=%s: %s',
+                               owner, exc.__class__.__name__)
+                # Keep the coalesced cursor for a temporary disconnect without
+                # retrying forever after a restart or an invalid peer.
+                if failures >= 8:
+                    with _read_ack_lock:
+                        if _read_ack_pending.get(key) is entry:
+                            _read_ack_pending.pop(key, None)
+                    return
+                await asyncio.sleep(min(60, 2 ** failures))
+                continue
+            if not sent:
+                return
+            failures = 0
+            with _read_ack_lock:
+                if _read_ack_pending.get(key) is not entry:
+                    return
+                if entry['max_id'] <= message_id:
+                    _read_ack_pending.pop(key, None)
+                    return
+    finally:
+        with _read_ack_lock:
+            if _read_ack_pending.get(key) is entry:
+                _read_ack_pending.pop(key, None)
+
+
+def queue_read_ack(chat_id, message_id, *, topic_id=None, user_id=None):
+    """Queue a bounded, per-account Telegram read receipt without blocking HTTP."""
+    try:
+        owner, peer, mid = _normalize_user_id(user_id), int(chat_id), int(message_id)
+        topic = int(topic_id) if topic_id is not None else None
+    except (TypeError, ValueError):
+        return False
+    if (not peer or not 0 < mid < 2**31 or
+            (topic is not None and not 0 < topic < 2**31)):
+        return False
+    if ghost_mode_enabled(owner):
+        return False
+    if not is_configured() or not telethon_available() or not connected_session(owner):
+        return False
+    key = (owner, peer, topic)
+    with _read_ack_lock:
+        if ghost_mode_enabled(owner):
+            return False
+        generation = _ghost_generations.get(owner, 0)
+        lifecycle = _lifecycle_token(owner)
+        existing = _read_ack_pending.get(key)
+        if existing and existing['generation'] == generation and existing['lifecycle'] == lifecycle:
+            existing['max_id'] = max(existing['max_id'], mid)
+            return True
+        if len(_read_ack_pending) >= 512 and key not in _read_ack_pending:
+            logger.warning('Telegram read acknowledgement queue is full')
+            return False
+        entry = {'max_id': mid, 'generation': generation, 'lifecycle': lifecycle}
+        _read_ack_pending[key] = entry
+        _ensure_loop()
+        coro = _drain_read_acks(key, entry)
+        try:
+            future = asyncio.run_coroutine_threadsafe(coro, _loop)
+        except Exception:
+            coro.close()
+            _read_ack_pending.pop(key, None)
+            raise
+        entry['future'] = future
+        def forget(_):
+            with _read_ack_lock:
+                if _read_ack_pending.get(key) is entry:
+                    _read_ack_pending.pop(key, None)
+        future.add_done_callback(forget)
+        return True
 
 
 def _bump_lifecycle(owner):
@@ -6594,12 +6743,12 @@ async def _download_profile_photo(chat_id, user_id=None):
         return None
 
 
-def download_profile_photo(chat_id, user_id=None):
+def download_profile_photo(chat_id, user_id=None, timeout=60):
     """Sync-обёртка для текущей аватарки профиля."""
     if not is_configured() or not telethon_available():
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_download_profile_photo(chat_id, user_id=user_id),
-                 timeout=60)
+                 timeout=timeout)
 
 
 async def _resolve_entity_info(chat_id, user_id=None):
@@ -7693,5 +7842,5 @@ def status(user_id=None, refresh=True) -> dict:
         "last_media_skip": state["last_media_skip"],
         "skip_muted": _skip_muted(),
         "skip_archived": _skip_archived(),
-        "ghost_mode": ghost_mode_enabled(),
+        "ghost_mode": ghost_mode_enabled(user_id),
     }
