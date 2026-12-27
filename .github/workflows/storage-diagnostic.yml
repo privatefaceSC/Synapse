@@ -1,0 +1,44 @@
+name: Temporary storage diagnostic
+on:
+  push:
+    branches: [dev]
+    paths: [.github/workflows/storage-diagnostic.yml, scripts/storage_diagnostic.py]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect encrypted account totals
+        env:
+          DEPLOY_KEY: ${{ secrets.ALWAYSDATA_SSH_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/key"
+          chmod 600 "$HOME/.ssh/key"
+          test "$(ssh-keygen -lf "$HOME/.ssh/key" | awk '{print $2}')" = 'SHA256:dycqejrFN2+hPsbZPikAGGk2B4f7LrXuqRNodeH584o'
+          ssh-keyscan -T 15 -t ed25519 ssh-synapseivan.alwaysdata.net > "$HOME/.ssh/known_hosts"
+          test "$(ssh-keygen -lf "$HOME/.ssh/known_hosts" | awk '{print $2}')" = 'SHA256:5i/vJYokzNsnXAeHkwzEm+3kxPQWwsRzwXFPQ7oOvNI'
+          cat > "$RUNNER_TEMP/public.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIICIjANBgkqhkiG9w0BAQEFAAOCAg8AMIICCgKCAgEA0oER8XK8rtuCHLTcLFFT
+          ONSbHktJPydVsxQfJVGAOeEWqkkR1oijGFe5up/O5EjGEqPqVeSQCS4FQWAxIR/f
+          IYw4fifA3E8tzEhe+CA1v5/D6v6fQRNwRrLu4kYEwCdv+ZUavEQZzk8C1wTwjaK/
+          D/xBe565BOLnXBa6qEf5Y9Ycj0/oWxzUcBajuIBhjPfMkCfE1dXFjps/+w0Z+P5J
+          JX4St7aFZPAcX7efMJxgK40DPLBrLq/YCN54wQ1JfeWjdy9eFT92ExaNEUSpE4hO
+          EIgfBhF1h796/3El2xRJd38Xh9TYt/bFBX5ChuYfe72CgVjEtH7/R+3dyCQsfBS/
+          BVgI87m5Xz69Nkm+v0xFopYOHswuI4l1oMD/uisdTXxlD0nwZU9lj03JNiQ0nHly
+          4B9Nz9lifkF8lKjdysZhJRmJpjyI/M8oWR0l/V+afQbtap/HkPZsP3HhljrWjO5b
+          DeTCgyD2cPoHAsh2ez1UcxVo64tf2h561wMCaqI0Wb04Gi0p121CZTryMOYfW9fo
+          OAl1mUkXQddlNMgMcimDrxs274S/yh5hUhwPO4cb7rH2HmwBthKXjx3UA4hVt4D+
+          Oj+/r/LyOozre2/eU4xOweFboQjisyvGvfmrmY42qO+4RV7vMrhpENaYU/EZu7xr
+          b0e8E2p4WTbjuBYheCO4KfUCAwEAAQ==
+          -----END PUBLIC KEY-----
+          PEM
+          ssh -i "$HOME/.ssh/key" -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 synapseivan@ssh-synapseivan.alwaysdata.net 'python3 -' < scripts/storage_diagnostic.py > "$RUNNER_TEMP/result"
+          openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/public.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in "$RUNNER_TEMP/result" -out "$RUNNER_TEMP/result.enc"
+          printf 'Encrypted totals: '
+          base64 -w 0 "$RUNNER_TEMP/result.enc"
+          printf '\n'
