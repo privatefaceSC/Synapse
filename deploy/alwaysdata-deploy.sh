@@ -48,7 +48,9 @@ if [[ "$loose_kib" =~ ^[0-9]+$ ]] && (( loose_kib > 8192 )); then
   pack_opts=(-c pack.threads=1 -c pack.windowMemory=16m -c core.deltaBaseCacheLimit=4m)
   estimated="$(nice -n 15 git "${pack_opts[@]}" pack-objects --all --reflog \
     --unpacked --incremental --stdout </dev/null | wc -c)" || estimated=0
-  if (( estimated > 32 && estimated < 12 * 1024 * 1024 )); then
+  # 22 MiB permits the verified 19 MiB pack on this account while leaving
+  # room for the running site. Repacking removes only objects it packed.
+  if (( estimated > 32 && estimated < 22 * 1024 * 1024 )); then
     nice -n 15 git "${pack_opts[@]}" repack -dl
     git fsck --connectivity-only --no-dangling
     echo "Media maintenance: incremental Git pack verified"
