@@ -20,6 +20,19 @@ result = {"home": du(home), "app": du(app), "media": du(media),
           "venv": du(app / ".venv"), "git": du(app / ".git"),
           "db_files": du(app / "db"), "admin": du(home / "admin"),
           "cache": du(home / ".cache")}
+result.update({
+    "git_objects": du(app / ".git" / "objects"),
+    "git_packs": du(app / ".git" / "objects" / "pack"),
+    "sqlite_main": du(app / "db" / "blogs.db"),
+    "logs": du(home / "admin" / "logs"),
+    "admin_tmp": du(home / "admin" / "tmp"),
+})
+site_packages = list((app / ".venv" / "lib").glob("python*/site-packages"))
+if site_packages:
+    site = site_packages[0]
+    result["site_packages"] = du(site)
+    for package in ("imageio_ffmpeg", "cryptography", "telethon", "sqlalchemy", "pip", "psycopg_binary", "pytest"):
+        result[package] = du(site / package)
 groups = {"message": 0, "previews": 0, "staging": 0,
           "avatars": 0, "stickers": 0, "other": 0}
 for root, dirs, files in os.walk(media, followlinks=False):
