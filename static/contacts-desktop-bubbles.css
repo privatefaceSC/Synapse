@@ -1,0 +1,191 @@
+@media (min-width: 768px) {
+    /* Message colours live on the thread, so a change of theme does not
+       affect the contact list, overlays or the mobile conversation. */
+    body.contacts-locked #feed #messages-container {
+        --desk-message-in: rgba(255, 255, 255, .96);
+        --desk-message-ink: #1b2c3c;
+        --desk-message-muted: #607789;
+        --desk-message-accent: #1d6dab;
+        --desk-message-line: rgba(55, 96, 130, .12);
+        --desk-message-shadow: 0 2px 8px rgba(27, 62, 94, .08);
+        --desk-message-out: linear-gradient(140deg, #1c69af, #086d83);
+        --desk-message-quote: rgba(51, 135, 188, .08);
+        --desk-message-chip: rgba(61, 124, 169, .09);
+    }
+    [data-bs-theme="dark"] body.contacts-locked #feed #messages-container {
+        --desk-message-in: rgba(25, 45, 64, .97);
+        --desk-message-ink: #e7f2fa;
+        --desk-message-muted: #abc0d0;
+        --desk-message-accent: #91d2f3;
+        --desk-message-line: rgba(190, 225, 246, .10);
+        --desk-message-shadow: 0 3px 12px rgba(0, 7, 17, .18);
+        --desk-message-out: linear-gradient(140deg, #196bb0, #087188);
+        --desk-message-quote: rgba(121, 190, 226, .12);
+        --desk-message-chip: rgba(159, 211, 240, .11);
+    }
+
+    body.contacts-locked #feed #messages-container .bubble-row:not(.media-album-grid *) {
+        margin-bottom: 9px;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.grouped:not(.media-album-grid *) {
+        margin-top: -5px;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row .source {
+        color: var(--desk-message-muted); font-size: 11.5px; font-weight: 600;
+        margin-bottom: 3px; letter-spacing: .01em;
+    }
+    body.contacts-locked #feed #messages-container .message-avatar {
+        border-color: rgba(255, 255, 255, .45);
+        box-shadow: 0 2px 6px rgba(12, 45, 70, .16);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row:not(.media-album-grid *) .bubble:not(.media-only,.media-caption,.media-card) {
+        padding: 9px 13px 8px;
+        color: var(--desk-message-ink);
+        background: var(--desk-message-in);
+        border: 1px solid var(--desk-message-line);
+        border-radius: 18px 18px 18px 7px;
+        box-shadow: var(--desk-message-shadow);
+        line-height: 1.4;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing:not(.media-album-grid *) .bubble:not(.media-only,.media-caption,.media-card) {
+        color: #fff; background: var(--desk-message-out);
+        border-color: rgba(255, 255, 255, .13);
+        border-radius: 18px 18px 7px 18px;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row:not(.media-album-grid *) .bubble:hover {
+        box-shadow: var(--desk-message-shadow);
+    }
+    body.contacts-locked #feed #messages-container .bubble .text,
+    body.contacts-locked #feed #messages-container .media-album-footer .text {
+        color: var(--desk-message-ink); font-size: 15px; line-height: 1.4;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .text,
+    body.contacts-locked #feed #messages-container .media-album.outgoing .media-album-footer .text {
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .bubble .bubble-author,
+    body.contacts-locked #feed #messages-container .media-album-author {
+        color: var(--desk-message-accent); font-size: 12.5px; font-weight: 700;
+    }
+    body.contacts-locked #feed #messages-container .bubble .time-row,
+    body.contacts-locked #feed #messages-container .media-album-footer .time-row {
+        color: var(--desk-message-muted); font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+    }
+    body.contacts-locked #feed #messages-container .bubble .time {
+        color: inherit; font-size: inherit; margin: 0;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .time-row,
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .tg-tick,
+    body.contacts-locked #feed #messages-container .media-album.outgoing .media-album-footer .time-row {
+        color: rgba(255, 255, 255, .91);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .tg-tick.read {
+        color: #fff;
+    }
+    /* Simple text and its timestamp share a line when there is space. */
+    #feed #messages-container .bubble:not(.media-only,.media-caption,.media-card,.deleted)
+        > .text:not(:has(pre,blockquote)):has(+ .time-row:last-child) {
+        display: inline;
+    }
+    #feed #messages-container .bubble:not(.media-only,.media-caption,.media-card,.deleted)
+        > .text:not(:has(pre,blockquote)) + .time-row:last-child {
+        display: inline-flex;
+        vertical-align: bottom;
+        margin: 0 0 0 9px;
+        gap: 3px;
+    }
+    #feed #messages-container .bubble .time-row .time { margin: 0; font-size: inherit; color: inherit }
+    body.contacts-locked #feed #messages-container .bubble .reply-quote {
+        background: var(--desk-message-quote); border-left-color: var(--desk-message-accent);
+        border-radius: 6px; padding: 5px 9px; font-size: 12.5px;
+    }
+    body.contacts-locked #feed #messages-container .bubble .reply-quote .rq-author,
+    body.contacts-locked #feed #messages-container .bubble .fwd-header .fwd-ico,
+    body.contacts-locked #feed #messages-container .bubble .fwd-header .fwd-link {
+        color: var(--desk-message-accent);
+    }
+    body.contacts-locked #feed #messages-container .bubble .reply-quote .rq-text,
+    body.contacts-locked #feed #messages-container .bubble .fwd-header,
+    body.contacts-locked #feed #messages-container .bubble .fwd-header .fwd-label {
+        color: var(--desk-message-muted);
+    }
+    body.contacts-locked #feed #messages-container .bubble .fwd-header .fwd-name {
+        color: var(--desk-message-ink);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .reply-quote {
+        background-color: rgba(255, 255, 255, .10); border-left-color: rgba(255, 255, 255, .75);
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble :is(.rq-author,.rq-text,.fwd-ico,.fwd-label,.fwd-name,.fwd-link) {
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .bubble .text .msg-link {
+        color: var(--desk-message-accent);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .text .msg-link {
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .reaction-chip {
+        color: var(--desk-message-ink); background: var(--desk-message-chip);
+        border-color: var(--desk-message-line);
+    }
+    body.contacts-locked #feed #messages-container .reaction-chip.mine {
+        color: var(--desk-message-accent); background: rgba(57, 147, 204, .18);
+        border-color: rgba(57, 147, 204, .45);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .reaction-chip {
+        color: #fff; background: rgba(255, 255, 255, .17);
+        border-color: rgba(255, 255, 255, .22);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .reaction-chip.mine {
+        background: rgba(255, 255, 255, .26); border-color: rgba(255, 255, 255, .55);
+    }
+    body.contacts-locked #feed #messages-container .scroll-date-pill {
+        color: #fff; background: rgba(42, 66, 87, .78);
+        box-shadow: 0 2px 8px rgba(12, 28, 48, .12);
+        font-size: 11.5px; font-weight: 600;
+    }
+
+    /* Keep photo/video tile geometry and native audio controls intact. */
+    body.contacts-locked #feed #messages-container .bubble.media-caption:not(.media-card) > .text {
+        color: var(--desk-message-ink); background: var(--desk-message-in);
+        border-radius: 6px 6px 17px 17px; box-shadow: var(--desk-message-shadow);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble.media-caption:not(.media-card) > .text {
+        color: #fff; background: var(--desk-message-out);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row:not(.media-album-grid *) .bubble.media-card,
+    body.contacts-locked #feed #messages-container .bubble-row.channel-post:not(.media-album-grid *) .bubble {
+        background: var(--desk-message-in) !important;
+        border-color: var(--desk-message-line) !important;
+        border-radius: 18px !important;
+        box-shadow: var(--desk-message-shadow) !important;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing:not(.media-album-grid *) .bubble.media-card,
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing.channel-post:not(.media-album-grid *) .bubble {
+        background: var(--desk-message-out) !important;
+        border-color: rgba(255, 255, 255, .13) !important;
+    }
+    body.contacts-locked #feed #messages-container .media-album-context,
+    body.contacts-locked #feed #messages-container .media-album-footer:not(.meta-only) {
+        color: var(--desk-message-ink); background: var(--desk-message-in);
+        box-shadow: var(--desk-message-shadow);
+    }
+    body.contacts-locked #feed #messages-container .media-album.outgoing :is(.media-album-context,.media-album-footer:not(.meta-only)) {
+        color: #fff; background: var(--desk-message-out);
+    }
+    body.contacts-locked #feed #messages-container .media-album-footer.meta-only .time-row {
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .media-album-footer.meta-only .tg-tick {
+        color: #fff;
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble:is(.media-only,.media-caption):not(.media-card) :is(.time-row,.tg-tick,.tg-tick.read) {
+        color: var(--desk-message-muted);
+    }
+    body.contacts-locked #feed #messages-container .bubble-row.outgoing .bubble .media-file {
+        color: #fff; background: rgba(255, 255, 255, .14);
+        border-color: rgba(255, 255, 255, .22);
+    }
+}

@@ -1,5 +1,20 @@
 {% extends 'base.html' %}
 {% macro contact_icon(name) -%}<svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/static/ui-icons.svg#{{ name }}"></use></svg>{%- endmacro %}
+{% macro desktop_tools() -%}
+    <div class="desk-chat-tools">
+        <button type="button" data-thread-search title="Поиск по чату" aria-label="Поиск по чату">{{ contact_icon('search') }}</button>
+        <button type="button" data-thread-info title="Профиль чата" aria-label="Профиль чата">{{ contact_icon('info') }}</button>
+        <button type="button" data-thread-close title="Закрыть чат" aria-label="Закрыть чат">{{ contact_icon('close') }}</button>
+    </div>
+{%- endmacro %}
+{% macro empty_thread() -%}
+    <div class="empty-state desk-welcome">
+        <img src="{{ url_for('static', filename='synapse-icon.svg') }}" width="66" height="66" alt="">
+        <strong>Synapse</strong>
+        <span>Выберите чат или начните новую переписку</span>
+        <button type="button" data-start-chat>{{ contact_icon('pencil') }} Новый чат</button>
+    </div>
+{%- endmacro %}
 
 {% block title %}{% if selected %}{{ selected.display_name }}{% else %}Контакты{% endif %}{% endblock %}
 
@@ -4323,6 +4338,9 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-attachments.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-selection.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-story-viewer.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop-bubbles.css') }}" media="(min-width:768px)">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop-menus.css') }}" media="(min-width:768px)">
 <button type="button" class="contacts-app-menu-btn{% if selected %} chat-open{% endif %}"
         data-contacts-menu-btn aria-label="Меню"
         aria-haspopup="true" aria-expanded="false">
@@ -4429,9 +4447,16 @@
         const resizer = document.getElementById('contacts-resizer');
         if (!shell || !resizer) return;
 
+        const listPanel = document.getElementById('col-list');
+        function syncRange() {
+            resizer.setAttribute('aria-valuemin', minPx);
+            resizer.setAttribute('aria-valuemax', Math.round(shell.clientWidth * maxRatio));
+            resizer.setAttribute('aria-valuenow', listPanel.offsetWidth);
+        }
         function applySavedWidth() {
             const saved = localStorage.getItem(key);
-            if (saved) shell.style.setProperty('--contacts-list-width', saved);
+            if (saved && /^\d+px$/.test(saved)) shell.style.setProperty('--contacts-list-width', saved);
+            syncRange();
         }
 
         function setWidth(px) {
@@ -4441,9 +4466,20 @@
             const value = Math.round(width) + 'px';
             shell.style.setProperty('--contacts-list-width', value);
             localStorage.setItem(key, value);
+            syncRange();
         }
 
         applySavedWidth();
+        resizer.addEventListener('keydown', function(e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            e.preventDefault();
+            setWidth(listPanel.offsetWidth + (e.key === 'ArrowRight' ? 16 : -16));
+        });
+        resizer.addEventListener('dblclick', function() {
+            localStorage.removeItem(key);
+            shell.style.removeProperty('--contacts-list-width');
+            syncRange();
+        });
 
         resizer.addEventListener('pointerdown', function(e) {
             if (window.matchMedia('(max-width: 767.98px)').matches) return;
@@ -4493,7 +4529,7 @@
             <div class="contact-search has-new-chat">
                 <span class="search-icon">{{ contact_icon('search') }}</span>
                 <input type="search" id="contact-search-input" autocomplete="off"
-                       placeholder="Поиск по контактам и сообщениям…">
+                       aria-label="Поиск по контактам и сообщениям" placeholder="Поиск по чатам">
                 <span class="mobile-only archive-scope">{{ contact_icon('archive') }}Архив</span>
                 <button type="button" class="mobile-only" id="archive-search-close"
                         aria-label="Закрыть поиск в архиве">{{ contact_icon('close') }}</button>
@@ -4643,7 +4679,8 @@
         </div>
 
         <div class="contacts-resizer d-none d-md-block" id="contacts-resizer"
-             role="separator" aria-orientation="vertical"
+             role="separator" tabindex="0" aria-controls="col-list" aria-orientation="vertical"
+             title="Потяните для изменения ширины, дважды нажмите для сброса"
              aria-label="Изменить ширину списка контактов"></div>
 
         <div class="col-md-8 h-100 {% if not selected %}d-none d-md-flex{% endif %}" id="col-feed">
@@ -4709,6 +4746,7 @@
                             {% if _expandable %}
                                 <span class="chevron" aria-hidden="true">▾</span>
                             {% endif %}
+                            {{ desktop_tools() }}
                         </div>
                         {% if is_group %}
                         <div class="handles-panel" id="handles-panel">
@@ -5025,9 +5063,7 @@
                     </div>
                     {% endif %}
                 {% else %}
-                    <div class="empty-state">
-                        ← Выберите контакт слева, чтобы увидеть переписку.
-                    </div>
+                    {{ empty_thread() }}
                 {% endif %}
             </div>
         </div>
@@ -8763,6 +8799,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     <div class="text-muted small text-truncate feed-header-subline${activity ? ' is-typing' : ''}">${presenceHtml}</div>
                 </div>
                 ${chevron}
+                {{ desktop_tools() }}
             </div>
             ${panel}
         </div>`;
@@ -10557,9 +10594,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 if (delta < 0) list.scrollTop += delta;
             }
         }
-        feed.innerHTML =
-            '<div class="empty-state">← Выберите контакт слева, ' +
-            'чтобы увидеть переписку.</div>';
+        feed.innerHTML = `{{ empty_thread() }}`;
         document.title = 'Контакты';
         if (opts.push !== false) {
             history[opts.replace ? 'replaceState' : 'pushState']({contactId: null}, '',
@@ -11351,7 +11386,19 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             deleteFolderFromModal(deleteFolder.dataset.folderDelete || '');
             return;
         }
-        const back = e.target.closest('.feed-back-btn');
+        if (e.target.closest('[data-start-chat]')) {
+            document.getElementById('mob-compose').click();
+            return;
+        }
+        if (e.target.closest('[data-thread-search]')) {
+            window.mobileChats.contact(currentContactId, 'search');
+            return;
+        }
+        if (e.target.closest('[data-thread-info]')) {
+            window.__skillwoodOpenProfile(currentContactId);
+            return;
+        }
+        const back = e.target.closest('.feed-back-btn, [data-thread-close]');
         if (back && feed.contains(back)) {
             e.preventDefault();
             if (history.state?.forum) history.back();
@@ -14662,7 +14709,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function basePlaceholder() {
         if (!archiveMode() && window.mobileChats?.active()) return 'Поиск';
-        return 'Поиск по контактам и сообщениям…';
+        return 'Поиск по чатам';
     }
 
     function newChatPlaceholder(source) {

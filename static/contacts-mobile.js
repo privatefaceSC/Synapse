@@ -300,7 +300,36 @@
         window.mobileChats.selection?.exit();
         if (view === 'feed') hideSearch();
     }
-    window.mobileChats = {active, $, all, api, toast, sheet, esc, icon, focusMenu, deleteLabel, tap, setView, consumeHold};
+    // The full-screen phone routes become compact dialogs on wide screens.
+    // Keep the list and the composer in place behind them, including drafts.
+    function dialogBackdrop(panel, dismiss) {
+        const shade = document.createElement('div');
+        shade.className = 'desk-shade';
+        shade.onclick = dismiss;
+        panel.before(shade);
+        const previous = document.activeElement;
+        const shell = $('#contacts-shell');
+        const menu = $('[data-contacts-menu-btn]');
+        function sync() {
+            shell.inert = menu.inert = !active();
+            if (!active()) {
+                panel.setAttribute('role','dialog');
+                panel.setAttribute('aria-modal','true');
+                panel.tabIndex = -1;
+                if (!panel.contains(document.activeElement)) panel.focus({preventScroll:true});
+            }
+        }
+        sync();
+        narrow.addEventListener('change', sync);
+        return () => {
+            narrow.removeEventListener('change', sync);
+            shade.remove();
+            if (!shell.inert) return;
+            shell.inert = menu.inert = false;
+            if (previous?.isConnected) previous.focus({preventScroll:true});
+        };
+    }
+    window.mobileChats = {active, $, all, api, toast, sheet, esc, icon, focusMenu, deleteLabel, tap, setView, consumeHold, dialogBackdrop};
     // Let the browser scroll up, including inertia. A matching top inset in the
     // list keeps each pixel of header collapse from moving the rows twice.
     const ribbon = $('#mob-stories'), title = $('#mob-title'), archive = $('#mob-archive');
@@ -532,7 +561,7 @@
     const sections = all('button[data-section]', tabs);
     const chatPanels = all(':scope > :is(#mob-head,#mob-stories,.contact-search,#messenger-folders,.chat-list-stage)', column);
     function syncChatPanels() {
-        const covered = active() && column.dataset.section !== 'chats';
+        const covered = column.dataset.section !== 'chats';
         for (const panel of chatPanels) panel.toggleAttribute('inert', covered);
     }
     column.dataset.section = 'chats';

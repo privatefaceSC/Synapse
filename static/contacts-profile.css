@@ -1,4 +1,4 @@
-@media (max-width:767.98px) {
+@media screen {
     .mob-layer { position:fixed; z-index:1045; inset:0; overflow:auto; background:var(--paper); color:var(--ink); overscroll-behavior:none; overflow-anchor:none; padding:env(safe-area-inset-top) 14px calc(42px + var(--safe)); animation:mob-fade .2s ease-out; scrollbar-width:none }
     .mob-layer[hidden],.mob-layer [hidden] { display:none!important }
     .mob-layer header { display:flex; align-items:center; justify-content:space-between; height:66px; padding:10px 0; position:sticky; top:0; z-index:4; pointer-events:none }

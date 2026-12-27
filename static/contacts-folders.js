@@ -6,6 +6,15 @@
     const list = $('#contact-list'), rail = $('#chat-folder-bar'), column = $('#col-list');
     if (!list) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    // Wheel users need access to the offscreen tabs as well as trackpad users.
+    for (const strip of [rail, $('#messenger-folders'), $('.mob-story-track')]) {
+        strip?.addEventListener('wheel', event => {
+            if (mobile.active() || event.ctrlKey || event.shiftKey || event.deltaX ||
+                !event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
+            event.preventDefault();
+            strip.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 18 : 1);
+        }, {passive:false});
+    }
     const timing = {duration:245, easing:'cubic-bezier(.2,.7,.25,1)'};
     let outgoing, incoming;
 

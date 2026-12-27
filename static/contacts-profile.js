@@ -23,12 +23,15 @@
     const back = () => key('back','Назад','chevron-left','mob-glass only-icon');
     const avatar = c => '<button class="mob-portrait" data-act="zoom" aria-label="Фото профиля">' +
         (c.photo ? '<img src="'+esc(c.photo)+'" draggable="false" alt="">' : esc(c.name[0] || '?')) + '</button>';
+    let restore;
     function close() {
         revision++;
         resetPortrait();
         observer.disconnect();
         current = null;
         layer.hidden = true;
+        restore?.();
+        restore = null;
         layer.replaceChildren();
         layer.classList.remove('zoomed','collapsed','choosing');
         chosen.clear();
@@ -42,6 +45,7 @@
     function begin() {
         close();
         layer.hidden = false;
+        restore = m.dialogBackdrop(layer, close);
         layer.innerHTML = '<header>'+back()+'</header><p>Загрузка…</p>';
         return revision;
     }

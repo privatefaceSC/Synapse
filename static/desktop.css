@@ -1,0 +1,226 @@
+/* Desktop shell for the standalone Synapse pages. The chat has its own UI. */
+@media (min-width: 768px) {
+    body:not(.contacts-locked) {
+        --desktop-ink: #17243b;
+        --desktop-muted: #63738a;
+        --desktop-accent: #087ef5;
+        --desktop-glass: rgba(255, 255, 255, .76);
+        --desktop-glass-strong: rgba(250, 253, 255, .91);
+        --desktop-field: rgba(245, 249, 255, .87);
+        --desktop-border: rgba(255, 255, 255, .88);
+        --desktop-line: rgba(95, 119, 159, .18);
+        --desktop-shadow: 0 16px 42px rgba(58, 84, 125, .11), 0 2px 8px rgba(66, 94, 135, .05);
+        min-height: 100vh;
+        color: var(--desktop-ink);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: radial-gradient(ellipse at 10% 12%, rgba(201, 230, 250, .85), transparent 44%),
+                    radial-gradient(ellipse at 92% 10%, rgba(223, 215, 250, .7), transparent 43%),
+                    linear-gradient(145deg, #f3f8fd, #e7effb 56%, #f3f0fc);
+        background-attachment: fixed;
+    }
+    [data-bs-theme="dark"] body:not(.contacts-locked) {
+        --desktop-ink: #eef4ff;
+        --desktop-muted: #a4b2c8;
+        --desktop-glass: rgba(30, 39, 54, .82);
+        --desktop-glass-strong: rgba(28, 37, 52, .96);
+        --desktop-field: rgba(13, 23, 38, .62);
+        --desktop-border: rgba(166, 190, 225, .16);
+        --desktop-line: rgba(166, 190, 225, .15);
+        --desktop-shadow: 0 16px 44px rgba(0, 5, 17, .28), 0 2px 8px rgba(0, 0, 0, .15);
+        background: radial-gradient(ellipse at 12% 0%, #192e4a 0, transparent 47%),
+                    radial-gradient(ellipse at 100% 0%, #302946 0, transparent 42%),
+                    linear-gradient(145deg, #0d1523, #111e30 55%, #101521);
+        background-attachment: fixed;
+    }
+
+    body:not(.contacts-locked) > .navbar {
+        position: relative;
+        z-index: 10;
+        width: min(1240px, calc(100% - 48px));
+        min-height: 64px;
+        margin: 20px auto 28px !important;
+        padding: 8px 16px;
+        border: 1px solid var(--desktop-border) !important;
+        border-radius: 17px;
+        background: var(--desktop-glass);
+        box-shadow: var(--desktop-shadow) !important;
+        -webkit-backdrop-filter: blur(24px) saturate(145%);
+        backdrop-filter: blur(24px) saturate(145%);
+    }
+    body:not(.contacts-locked) > .navbar .navbar-brand {
+        color: var(--desktop-ink);
+        font-size: 19px;
+        font-weight: 750;
+        letter-spacing: -.035em;
+    }
+    body:not(.contacts-locked) > .navbar .container-fluid { padding-inline: 5px; }
+    body:not(.contacts-locked) > .navbar .btn { border-radius: 10px; padding: 8px 13px; font-weight: 600; }
+    body:not(.contacts-locked) > .navbar .gear-btn {
+        width: 38px; height: 38px; padding: 0;
+        color: var(--desktop-ink);
+        border-color: var(--desktop-line);
+    }
+    [data-bs-theme="dark"] body:not(.contacts-locked) > .navbar .btn-outline-danger {
+        color: #ffafb7;
+        border-color: rgba(255, 131, 147, .5);
+    }
+    [data-bs-theme="dark"] body:not(.contacts-locked) > .navbar .btn-outline-danger:hover {
+        color: #fff;
+        background: #a52f3f;
+    }
+    body:not(.contacts-locked) > .navbar .gear-menu {
+        top: calc(100% + 10px);
+        min-width: 236px;
+        padding: 7px;
+        color: var(--desktop-ink);
+        border: 1px solid var(--desktop-border);
+        border-radius: 15px;
+        background: var(--desktop-glass-strong);
+        box-shadow: var(--desktop-shadow);
+        -webkit-backdrop-filter: blur(24px);
+        backdrop-filter: blur(24px);
+    }
+    body:not(.contacts-locked) > .navbar .gear-menu :is(a, button) {
+        min-height: 39px;
+        color: var(--desktop-ink);
+        border-radius: 9px;
+    }
+    body:not(.contacts-locked) > .navbar .gear-menu :is(a, button):hover { background: rgba(8, 126, 245, .10); }
+    body:not(.contacts-locked) > .navbar .gear-menu hr { border-color: var(--desktop-line); }
+
+    body:not(.contacts-locked) :is(.home-wrap, .lp-wrap, .mng-wrap, .dev-wrap, .users-admin, .about-page, .dl-wrap) {
+        max-width: 1040px;
+        padding-inline: 24px;
+        padding-bottom: 48px;
+    }
+    body:not(.contacts-locked) :is(.auth-wrap, .tg-wrap, .code-wrap) {
+        max-width: 540px;
+        margin-top: clamp(32px, 7vh, 80px);
+        padding-inline: 24px;
+        padding-bottom: 48px;
+    }
+    body:not(.contacts-locked) .profile-shell {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        align-items: start;
+        gap: 18px;
+        max-width: 1040px;
+        margin: 38px auto 0;
+        padding: 0 24px 48px;
+    }
+    body:not(.contacts-locked) .profile-shell > .card-soft { margin-top: 0 !important; height: 100%; }
+    body:not(.contacts-locked) .profile-shell > .card-soft:last-child { grid-column: 1 / -1; height: auto; }
+
+    body:not(.contacts-locked) :is(.auth-card, .tg-card, .code-card, .profile-shell .card-soft,
+        .home-wrap .card-soft, .dev-card, .mng-wrap .contact-card, .mng-modal,
+        .lp-feat .card-soft, .users-admin .user-card, .about-card, .about-panel,
+        .dl-connect, .dl-steps) {
+        border: 1px solid var(--desktop-border);
+        border-radius: 16px;
+        background: var(--desktop-glass);
+        box-shadow: var(--desktop-shadow);
+        -webkit-backdrop-filter: blur(20px) saturate(135%);
+        backdrop-filter: blur(20px) saturate(135%);
+    }
+    body:not(.contacts-locked) :is(.auth-card, .tg-card, .profile-shell .card-soft) { padding: 30px; }
+    body:not(.contacts-locked) :is(.auth-title, .tg-title, .profile-shell h4,
+        .device-row .nm, .mng-wrap .name-input, .handle-chip .sender,
+        .lp-feat .ttl, .home-wrap .stat .num) { color: var(--desktop-ink); }
+    body:not(.contacts-locked) :is(.auth-sub, .auth-foot, .tg-sub, .tg-note,
+        .profile-shell .hint, .device-row .meta, .meta-row, .lp-feat .ds,
+        .home-wrap .stat .label, .mng-modal .hint) { color: var(--desktop-muted); }
+    body:not(.contacts-locked) :is(.auth-card .form-label, .tg-card .form-label,
+        .profile-shell form label) { color: var(--desktop-muted); }
+
+    body:not(.contacts-locked) :is(.auth-card .form-control, .tg-card .form-control,
+        .profile-shell form input, .mng-modal .form-control, .mng-wrap .name-input:focus) {
+        min-height: 43px;
+        color: var(--desktop-ink);
+        border: 1px solid var(--desktop-line);
+        border-radius: 10px;
+        background-color: var(--desktop-field);
+        box-shadow: inset 0 1px 2px rgba(17, 44, 80, .04);
+    }
+    body:not(.contacts-locked) :is(.auth-card .form-control, .tg-card .form-control,
+        .profile-shell form input, .mng-modal .form-control):focus {
+        border-color: var(--desktop-accent);
+        outline: none;
+        box-shadow: 0 0 0 3px rgba(8, 126, 245, .17);
+    }
+    body:not(.contacts-locked) :is(.btn-primary, .profile-shell button[type="submit"]:not(.delete-account-button)) {
+        border-color: var(--desktop-accent);
+        background: var(--desktop-accent);
+        color: white;
+        box-shadow: 0 5px 14px rgba(8, 126, 245, .18);
+    }
+    body:not(.contacts-locked) :is(.btn-primary, .profile-shell button[type="submit"]:not(.delete-account-button)):hover {
+        border-color: #006de1;
+        background: #006de1;
+    }
+    body:not(.contacts-locked) .profile-shell button.delete-account-button[type="submit"] {
+        background: #b92c42;
+        color: #fff;
+        box-shadow: none;
+    }
+    body:not(.contacts-locked) .profile-shell button.delete-account-button[type="submit"]:hover { background: #a52539; }
+
+    body:not(.contacts-locked) :is(.hero, .lp-hero) {
+        border: 1px solid var(--desktop-border);
+        border-radius: 18px;
+        background: linear-gradient(125deg, rgba(247, 252, 255, .88), rgba(226, 234, 254, .82));
+        box-shadow: var(--desktop-shadow);
+        color: var(--desktop-ink);
+    }
+    body:not(.contacts-locked) :is(.hero, .lp-hero)::after,
+    body:not(.contacts-locked) .lp-hero::before { display: none; }
+    body:not(.contacts-locked) .hero .status-pill { background: rgba(8, 126, 245, .09); }
+    body:not(.contacts-locked) .hero .status-pill a { color: #0873de; }
+    body:not(.contacts-locked) .hero .avatar-edit .ph { background: #6c94d1; }
+    body:not(.contacts-locked) .lp-btn-light { background: var(--desktop-accent); color: #fff; }
+    body:not(.contacts-locked) .lp-btn-light:hover { color: #fff; background: #006de1; }
+    body:not(.contacts-locked) .lp-btn-ghost {
+        color: var(--desktop-ink);
+        border-color: var(--desktop-line);
+        background: var(--desktop-glass);
+    }
+    body:not(.contacts-locked) .lp-btn-ghost:hover { color: var(--desktop-ink); background: var(--desktop-glass-strong); }
+    [data-bs-theme="dark"] body:not(.contacts-locked) :is(.hero, .lp-hero) {
+        background: linear-gradient(125deg, rgba(39, 55, 75, .96), rgba(47, 45, 70, .94));
+    }
+    [data-bs-theme="dark"] body:not(.contacts-locked) .hero .status-pill a { color: #8ac5ff; }
+
+    body:not(.contacts-locked) :is(.tg-filters, .handle-chip, .code-box, .user-info) {
+        border-color: var(--desktop-line);
+        background: var(--desktop-field);
+    }
+    body:not(.contacts-locked) :is(.tg-filters-title, .tg-filters .form-check-label) { color: var(--desktop-ink); }
+    body:not(.contacts-locked) .mng-wrap .contact-card.drop-target {
+        border-color: var(--desktop-accent);
+        background: var(--desktop-glass-strong);
+    }
+    body:not(.contacts-locked) .mng-wrap .handle-chip:hover { background: rgba(8, 126, 245, .10); }
+    body:not(.contacts-locked) .mng-modal-backdrop {
+        background: rgba(11, 24, 43, .38);
+        -webkit-backdrop-filter: blur(8px);
+        backdrop-filter: blur(8px);
+    }
+    body:not(.contacts-locked) .mng-modal { background: var(--desktop-glass-strong); color: var(--desktop-ink); }
+    body:not(.contacts-locked) :is(.mng-wrap .icon-btn, .unlink-btn, .copy-btn) {
+        border-color: var(--desktop-line);
+        background: var(--desktop-field);
+    }
+    body:not(.contacts-locked) .mng-wrap .icon-btn { color: var(--desktop-ink); }
+    body:not(.contacts-locked) .device-row .ico { background: rgba(8, 126, 245, .12); color: #087ef5; }
+    body:not(.contacts-locked) :is(.lp-feat .card-soft, .home-wrap .card-soft, .dev-card) { transition-duration: .18s; }
+
+    @media (max-width: 900px) {
+        body:not(.contacts-locked) .profile-shell { grid-template-columns: 1fr; }
+        body:not(.contacts-locked) .profile-shell > .card-soft:last-child { grid-column: auto; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        body:not(.contacts-locked) :is(.auth-card, .tg-card, .home-card, .lp-card, .dev-card, .contact-card) {
+            opacity: 1;
+            animation: none;
+        }
+    }
+}

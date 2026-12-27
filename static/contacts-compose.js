@@ -32,20 +32,25 @@
             </div>
             <form hidden></form>`;
         document.body.append(screen);
+        const restore = window.mobileChats.dialogBackdrop(screen, dismiss);
         const search = $('input',screen), form = $('form',screen);
         const list = $('.mob-compose-list',screen), title = $('strong',screen);
         const sort = $('[data-sort]',screen), close = $('[data-close]',screen);
         const local = $('[data-local]',screen), remote = $('[data-remote]',screen);
         const status = $('p',screen), options = $('[data-actions]',screen);
         const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const slide = [{transform:'translateY(100%)'}, {transform:'translateY(0)'}];
+        const slide = window.mobileChats.active()
+            ? [{transform:'translateY(100%)'}, {transform:'translateY(0)'}]
+            : [{transform:'translateY(10px) scale(.98)', opacity:0}, {transform:'none', opacity:1}];
         if (motion) screen.animate(slide, {duration:280, easing:'cubic-bezier(.2,.8,.25,1)'});
         close.focus({preventScroll:true});
         let people, timer, version = 0, byName = false, adding = false, busy = false;
         function dismiss() {
+            if (screen.inert) return;
             ++version;
             clearTimeout(timer);
             screen.inert = true;
+            restore();
             trigger.focus({preventScroll:true});
             if (motion) screen.animate(slide, {duration:190, direction:'reverse', easing:'ease-out'})
                 .onfinish = () => screen.remove();

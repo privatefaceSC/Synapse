@@ -6,6 +6,8 @@
     const title = $('#mob-title');
     const ribbon = $('#mob-stories');
     const track = $('.mob-story-track', ribbon);
+    const desktop = $('#desk-stories');
+    const wanted = () => active() || column.classList.contains('desk-stories-open');
     const archived = () => $('#contact-list').dataset.archiveMode === '1';
     const reads = new Map();
     let groups = [], expiresAt = 0, expiryTimer, refreshed = 0, loading = null;
@@ -13,7 +15,7 @@
     // Measure the fully spread row only when its geometry changes. While the
     // finger moves, the same buttons follow the shared CSS progress value.
     function layout() {
-        if (!title || !track.clientWidth) return;
+        if (!active() || !title || !track.clientWidth) return;
         const count = Math.min(groups.length, 3);
         const shift = (38 + (count - 1) * 19) / 2;
         const first = parseFloat(getComputedStyle(title).left) - title.offsetWidth / 2 - shift + 15.5;
@@ -31,7 +33,8 @@
     if (title) {
         title.onclick = () => reveal(Number(!column.classList.contains('mob-expanded')));
         const syncTitle = () => {
-            const expanded = archived() || column.classList.contains('mob-expanded');
+            const expanded = active() ? archived() || column.classList.contains('mob-expanded') : wanted();
+            title.disabled = !active() || ribbon.hidden;
             title.setAttribute('aria-expanded', String(expanded));
             title.setAttribute('aria-label', title.disabled ? 'Чаты' :
                 (expanded ? 'Чаты, свернуть истории' : 'Чаты, раскрыть истории'));
@@ -39,6 +42,7 @@
         };
         new MutationObserver(syncTitle).observe(column, {attributeFilter:['class']});
         new MutationObserver(syncTitle).observe(track, {childList:true});
+        matchMedia('(max-width:767.98px)').addEventListener('change', syncTitle);
     }
 
     function paint(button, group) {
@@ -91,7 +95,7 @@
         }
         ribbon.hidden = !groups.length;
         if (title) {
-            title.disabled = ribbon.hidden;
+            title.disabled = !active() || ribbon.hidden;
             if (ribbon.hidden) title.style.removeProperty('--story-shift');
         }
         const x = track.scrollLeft;
@@ -119,7 +123,7 @@
     });
 
     async function refresh() {
-        if (!active() || document.hidden || loading) return;
+        if (!wanted() || document.hidden || loading) return;
         if (Date.now() >= expiresAt || Date.now() - refreshed > 55 * 60000) {
             render(Date.now() - refreshed > 55 * 60000 ? [] : groups);
         }
@@ -139,8 +143,8 @@
                 if (loading !== request) return;
                 for (const group of page.groups) authors.set(group.peer, group);
                 state = page.next;
-            } while (state && !pages.has(state) && active() && !document.hidden);
-            if (!active() || document.hidden) return;
+            } while (state && !pages.has(state) && wanted() && !document.hidden);
+            if (!wanted() || document.hidden) return;
             refreshed = Date.now();
             render(authors.values());
         } catch {
@@ -151,6 +155,27 @@
             if (loading === request) loading = null;
         }
     }
+    // On desktop, don't sync stories until the user actually opens the strip.
+    let toggleId = 0;
+    if (desktop) desktop.onclick = async () => {
+        const id = ++toggleId;
+        const open = column.classList.toggle('desk-stories-open');
+        desktop.setAttribute('aria-expanded', String(open));
+        if (!open) {
+            loading?.abort();
+            loading = null;
+            desktop.removeAttribute('aria-busy');
+            return;
+        }
+        desktop.setAttribute('aria-busy','true');
+        await refresh();
+        if (id !== toggleId) return;
+        desktop.removeAttribute('aria-busy');
+        if (active() || !wanted() || !ribbon.hidden) return;
+        desktop.setAttribute('aria-expanded','false');
+        column.classList.remove('desk-stories-open');
+        mobile.toast(Date.now() - refreshed < 60000 ? 'Свежих историй нет' : 'Не удалось загрузить истории');
+    };
     column.addEventListener('synapse:archive-change', () => {
         loading?.abort();
         loading = null;

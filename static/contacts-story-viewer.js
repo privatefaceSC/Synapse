@@ -380,7 +380,10 @@
             }
             press = null;
             if (dy > 90) return close();
-            else if (duration < 250 && Math.hypot(dx, dy) < 14) return advance(e.clientX < stage.clientWidth / 2 ? -1 : 1);
+            else if (duration < 250 && Math.hypot(dx, dy) < 14) {
+                const bounds = stage.getBoundingClientRect();
+                return advance(e.clientX < bounds.left + bounds.width / 2 ? -1 : 1);
+            }
             playback();
         };
         dialog.onkeydown = e => {

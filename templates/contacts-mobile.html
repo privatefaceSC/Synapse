@@ -13,7 +13,17 @@
 <header id="mob-head" class="mobile-only"{% if archive_mode %} hidden{% endif %}>
     <button class="mob-glass" id="mob-edit">Изм.</button>
     <button id="mob-title" type="button" disabled aria-controls="mob-stories">Чаты</button>
-    <button id="mob-compose" class="mob-glass mob-blue" aria-label="Новый чат">
+    {% if telegram_connected %}
+    <button type="button" id="desk-stories" aria-controls="mob-stories" aria-expanded="false"
+            title="Истории Telegram" aria-label="Истории Telegram">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9.5" stroke-dasharray="14 3 8 3 11 3 15 3" transform="rotate(-36 12 12)"/>
+            <path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1.2"/>
+        </svg>
+    </button>
+    {% endif %}
+    <a class="desk-archive" href="/contacts?archived=1" aria-label="Архив" title="Архив">{{ contact_icon('archive') }}</a>
+    <button id="mob-compose" class="mob-glass mob-blue" aria-label="Новый чат" title="Новый чат">
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M13 3.5H6A3.5 3.5 0 0 0 2.5 7v11A3.5 3.5 0 0 0 6 21.5h11a3.5 3.5 0 0 0 3.5-3.5v-7"/>
             <path d="m9 15 .8-3.2L20 1.6a1.7 1.7 0 0 1 2.4 2.4L12.2 14.2Z" fill="currentColor" stroke="none"/>
