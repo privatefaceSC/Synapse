@@ -41,6 +41,20 @@ git merge --ff-only FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$expected_sha"
 echo "Checked out $expected_sha"
 
+# Incremental fetches can leave many copies of the APK as loose objects.
+# Only pack loose objects, keep all refs/history and skip large temporary packs.
+loose_kib="$(git count-objects -v | awk '$1 == "size:" {print $2}')"
+if [[ "$loose_kib" =~ ^[0-9]+$ ]] && (( loose_kib > 8192 )); then
+  pack_opts=(-c pack.threads=1 -c pack.windowMemory=16m -c core.deltaBaseCacheLimit=4m)
+  estimated="$(nice -n 15 git "${pack_opts[@]}" pack-objects --all --reflog \
+    --unpacked --incremental --stdout </dev/null | wc -c)" || estimated=0
+  if (( estimated > 32 && estimated < 12 * 1024 * 1024 )); then
+    nice -n 15 git "${pack_opts[@]}" repack -dl
+    git fsck --connectivity-only --no-dangling
+    echo "Media maintenance: incremental Git pack verified"
+  fi
+fi
+
 # Old deploys cached downloaded distributions in addition to the installed
 # packages. Only clear pip's own cache in this site's account.
 pip_cache="$HOME/.cache/pip"
@@ -58,15 +72,8 @@ if [[ -f media/.cache-trim-v5.stamp ]] &&
 else
   echo "Media maintenance: waiting for the first pass"
 fi
-if [[ -d media ]]; then
-  usage="$(du -sk media 2>/dev/null | cut -f1)" || usage=""
-  if [[ "$usage" =~ ^[0-9]+$ ]]; then
-    if (( usage >= 350 * 1024 )); then
-      echo "Media maintenance: above configured target"
-    elif (( usage >= 192 * 1024 )); then
-      echo "Media maintenance: below configured target"
-    else
-      echo "Media maintenance: below fallback target"
-    fi
-  fi
+if timeout 90 du -skx --exclude="$PWD/media" -- "$HOME" >/dev/null 2>&1; then
+  echo "Media maintenance: account scan verified"
+else
+  echo "Media maintenance: check account scan fallback"
 fi

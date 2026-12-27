@@ -53,7 +53,9 @@ def refresh(root):
         # A failed measurement must never disable the limit or block the sweep.
         logger.warning('Using fallback media budget (%s)', type(exc).__name__)
         return
-    _budget = max(1, quota - other - 64 * MIB)
+    # Keep a hard floor for the database, and a larger soft reserve for
+    # interactive uploads. Background media should not spend that reserve.
+    _budget = max(1, quota - other - 16 * MIB)
     _measured_at = time.monotonic()
 
 

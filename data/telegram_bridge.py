@@ -423,7 +423,8 @@ def _media_store_max_bytes():
         raw = os.environ.get(
             "SKILLWOOD_MEDIA_STORE_MAX_MB",
             os.environ.get("TELEGRAM_MEDIA_STORE_MAX_MB",
-                           str(_DEFAULT_MEDIA_STORE_MAX_MB)))
+                           "0" if storage_budget.account_quota()
+                           else str(_DEFAULT_MEDIA_STORE_MAX_MB)))
         mb = int(raw)
     except ValueError:
         mb = _DEFAULT_MEDIA_STORE_MAX_MB
@@ -547,6 +548,19 @@ def _media_store_has_capacity(incoming_size=0):
     if limit <= 0:
         return True
     return _media_store_usage_bytes() + max(0, int(incoming_size or 0)) <= limit
+
+
+def _background_media_allowed(msg, kind):
+    """Keep automatic downloads out of the upload reserve without blocking Telethon."""
+    if kind not in _REMOTE_ATTACHMENT_KINDS or not storage_budget.account_quota():
+        return True
+    if getattr(getattr(msg, "media", None), "ttl_seconds", None):
+        return True
+    target = _media_cache_target_bytes()
+    size = getattr(getattr(msg, "file", None), "size", None) or 0
+    return bool(_media_usage_cache[0] and target and
+                _media_usage_cache[1] + _media_reserved_bytes
+                + _encrypted_size_estimate(size) <= target)
 
 
 class MediaStoreFullError(OSError):
@@ -1832,7 +1846,7 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     data = None
     if preloaded_media is not None:
         kind, data = preloaded_media
-    elif download_media and kind != "image":
+    elif download_media and kind != "image" and _background_media_allowed(msg, kind):
         kind, data = await _download_media_payload(msg, kind, user_id=user_id)
     if _lifecycle_token(owner) != expected_lifecycle:
         return
@@ -2356,6 +2370,8 @@ async def _repair_telegram_media(message_id, msg, kind, user_id=None,
     # повторный catch-up или явный клик смогут докачать его.
     _ensure_message_attachment_stub(
         message_id, msg, kind, user_id=owner)
+    if not _background_media_allowed(msg, kind):
+        return False
     loaded_kind, data = await _download_media_payload(
         msg, kind, user_id=owner)
     if (loaded_kind is None or data is None
