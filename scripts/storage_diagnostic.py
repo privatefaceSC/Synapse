@@ -59,4 +59,26 @@ for root, dirs, files in os.walk(media, followlinks=False):
             group = "other"
         groups[group] += s.st_blocks * 512
 result["groups"] = {k: round(v / 1024) for k, v in groups.items()}
-print(json.dumps(result, separators=(",", ":")))
+counts = subprocess.run(["git", "count-objects", "-v"], cwd=app,
+                        capture_output=True, check=True, timeout=15).stdout.decode()
+git_data = dict(line.split(": ", 1) for line in counts.splitlines())
+command = ["nice", "-n", "15", "git", "-c", "pack.threads=1", "-c",
+           "pack.windowMemory=16m", "-c", "core.deltaBaseCacheLimit=4m",
+           "pack-objects", "--all", "--reflog", "--unpacked",
+           "--incremental", "--stdout"]
+process = subprocess.Popen(command, cwd=app, stdin=subprocess.DEVNULL,
+                           stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+packed = 0
+while True:
+    chunk = process.stdout.read(65536)
+    if not chunk:
+        break
+    packed += len(chunk)
+    if packed > 32 * 1024 * 1024:
+        process.terminate()
+        break
+process.wait(timeout=90)
+print(json.dumps({"loose": git_data["size"], "loose_count": git_data["count"],
+                  "packed": git_data["size-pack"], "packed_count": git_data["packs"],
+                  "estimate_bytes": packed, "estimate_return": process.returncode},
+                 separators=(",", ":")))
