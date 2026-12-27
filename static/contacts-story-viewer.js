@@ -291,6 +291,11 @@
         find('close').onclick = close;
         find('retry').onclick = () => show(authorIndex, index);
         find('pause').onclick = find('resume').onclick = () => { paused = !paused; menu(false); };
+        // On desktop the dialog is a centered card; the native backdrop is
+        // outside that card and should dismiss it without changing mobile taps.
+        dialog.addEventListener('click', event => {
+            if (!m.active() && event.target === dialog) close();
+        });
         function resetDrag() {
             clearTimeout(turn);
             turn = press = null;

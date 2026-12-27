@@ -7,15 +7,6 @@
         <button type="button" data-thread-close title="Закрыть чат" aria-label="Закрыть чат">{{ contact_icon('close') }}</button>
     </div>
 {%- endmacro %}
-{% macro empty_thread() -%}
-    <div class="empty-state desk-welcome">
-        <img src="{{ url_for('static', filename='synapse-icon.svg') }}" width="66" height="66" alt="">
-        <strong>Synapse</strong>
-        <span>Выберите чат или начните новую переписку</span>
-        <button type="button" data-start-chat>{{ contact_icon('pencil') }} Новый чат</button>
-    </div>
-{%- endmacro %}
-
 {% block title %}{% if selected %}{{ selected.display_name }}{% else %}Контакты{% endif %}{% endblock %}
 
 {% block body %}
@@ -451,21 +442,6 @@
     .contact-search .new-synapse-chat:hover { background: #dbeafe; }
     .contact-search .new-synapse-chat.active {
         background: #2563eb; border-color: #2563eb; color: #fff;
-    }
-    .contact-search .enable-notif {
-        position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-        border: 1px solid #bfdbfe; background: #e0edff; color: #1d4ed8;
-        width: 32px; height: 32px; border-radius: 9px; cursor: pointer;
-        font-size: 15px; line-height: 1; padding: 0;
-        display: inline-flex; align-items: center; justify-content: center;
-        transition: background .15s ease, border-color .15s ease;
-    }
-    .contact-search .enable-notif:hover { background: #c7defe; }
-    [data-bs-theme="dark"] .contact-search .enable-notif {
-        background: #1c2c44; color: #93c5fd; border-color: #2c3f5e;
-    }
-    [data-bs-theme="dark"] .contact-search .enable-notif:hover {
-        background: #233d5e;
     }
     [data-bs-theme="dark"] .contact-search .new-synapse-chat {
         background: #1c2c44; color: #93c5fd; border-color: #2c3f5e;
@@ -3887,9 +3863,6 @@
     }
     .contacts-app-menu-btn:hover { background: #fff; }
     .contacts-app-menu-btn:active { transform: scale(.97); }
-    .contacts-app-menu-btn.chat-open {
-        display: inline-flex;
-    }
     .contacts-app-menu-icon {
         width: 18px; height: 15px;
         display: inline-flex; flex-direction: column;
@@ -3900,32 +3873,6 @@
         display: block; height: 2.5px; border-radius: 999px;
         background: currentColor;
     }
-    .contacts-app-menu-panel {
-        position: absolute; top: 56px; left: 12px; z-index: 90;
-        width: 238px; padding: 6px; border-radius: 14px;
-        background: #fff; border: 1px solid #e5e7eb;
-        box-shadow: 0 18px 46px rgba(15,23,42,.20);
-        display: none;
-    }
-    .contacts-app-menu-panel.open { display: block; }
-    .contacts-app-menu-panel a,
-    .contacts-app-menu-panel button {
-        width: 100%; display: flex; align-items: center; gap: 10px;
-        border: 0; background: transparent; text-decoration: none;
-        color: #1f2937; cursor: pointer; text-align: left;
-        border-radius: 9px; padding: 8px 10px; font-size: 14px;
-    }
-    .contacts-app-menu-panel a:hover,
-    .contacts-app-menu-panel button:hover { background: #eef4ff; color: #1d4ed8; }
-    .contacts-app-menu-panel .danger { color: #b91c1c; }
-    .contacts-app-menu-panel .danger:hover { background: #fef2f2; color: #b91c1c; }
-    .contacts-app-menu-panel .menu-ico {
-        width: 20px; text-align: center; flex: 0 0 auto;
-    }
-    .contacts-app-menu-panel hr {
-        border: 0; border-top: 1px solid #edf0f4; margin: 5px 4px;
-    }
-
     /* Dense message mode */
     .contact-search { padding-left: 58px; }
     .feed {
@@ -4009,35 +3956,8 @@
         box-shadow: 0 8px 22px rgba(0,0,0,.32);
     }
     [data-bs-theme="dark"] .contacts-app-menu-btn:hover { background: #232831; }
-    [data-bs-theme="dark"] .contacts-app-menu-panel {
-        background: #1a1d24; border-color: #2a2f3a;
-        box-shadow: 0 18px 46px rgba(0,0,0,.48);
-    }
-    [data-bs-theme="dark"] .contacts-app-menu-panel a,
-    [data-bs-theme="dark"] .contacts-app-menu-panel button { color: #e5e7eb; }
-    [data-bs-theme="dark"] .contacts-app-menu-panel a:hover,
-    [data-bs-theme="dark"] .contacts-app-menu-panel button:hover {
-        background: #1c2c44; color: #93c5fd;
-    }
-    [data-bs-theme="dark"] .contacts-app-menu-panel .danger { color: #fca5a5; }
-    [data-bs-theme="dark"] .contacts-app-menu-panel .danger:hover {
-        background: #3b171c; color: #fecaca;
-    }
-    [data-bs-theme="dark"] .contacts-app-menu-panel hr { border-top-color: #2a2f3a; }
-
     /* Mobile contacts layout */
     @media (max-width: 767.98px) {
-        .contacts-app-menu-btn.chat-open,
-        .contacts-app-menu-btn.chat-open + .contacts-app-menu-panel {
-            display: none !important;
-        }
-        .contacts-app-menu-btn {
-            top: 26px; left: 10px;
-            width: 44px; height: 44px; border-radius: 16px;
-        }
-        .contacts-app-menu-panel {
-            top: 76px; left: 10px;
-        }
         body.contacts-locked > nav {
             display: none;
         }
@@ -4341,101 +4261,16 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop-bubbles.css') }}" media="(min-width:768px)">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop-menus.css') }}" media="(min-width:768px)">
-<button type="button" class="contacts-app-menu-btn{% if selected %} chat-open{% endif %}"
-        data-contacts-menu-btn aria-label="Меню"
-        aria-haspopup="true" aria-expanded="false">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-desktop-stories.css') }}" media="(min-width:768px)">
+<button type="button" class="contacts-app-menu-btn" data-contacts-menu-btn
+        aria-label="Меню" aria-haspopup="dialog" aria-controls="mob-settings" aria-expanded="false">
     <span class="contacts-app-menu-icon" aria-hidden="true">
         <span></span><span></span><span></span>
     </span>
 </button>
-<div class="contacts-app-menu-panel" data-contacts-menu-panel role="menu">
-    <a href="/"><span class="menu-ico">{{ contact_icon('home') }}</span>Главная</a>
-    <a href="/contacts"><span class="menu-ico">{{ contact_icon('messages') }}</span>Контакты</a>
-    <hr>
-    <a href="/profile"><span class="menu-ico">{{ contact_icon('user') }}</span>Профиль</a>
-    <a href="/contacts/manage"><span class="menu-ico">{{ contact_icon('link') }}</span>Связи</a>
-    {% if archive_mode %}
-    <a href="/contacts"><span class="menu-ico">{{ contact_icon('chevron-left') }}</span>Все чаты</a>
-    {% else %}
-    <a href="/contacts?archived=1"><span class="menu-ico">{{ contact_icon('archive') }}</span>Архив</a>
-    {% endif %}
-    <a href="/devices"><span class="menu-ico">{{ contact_icon('smartphone') }}</span>Устройства</a>
-    <a href="/telegram"><span class="menu-ico">{{ contact_icon('send') }}</span>Telegram</a>
-    <a href="/download"><span class="menu-ico">{{ contact_icon('download') }}</span>Клиент Android</a>
-    {% if session.get('can_manage_users') %}
-    <a href="/users"><span class="menu-ico">{{ contact_icon('users') }}</span>Пользователи</a>
-    {% endif %}
-    <hr>
-    <button type="button" data-global-notifications-toggle
-            data-global-notifications-enabled="{{ '1' if notifications_enabled else '0' }}">
-        <span class="menu-ico" data-notifications-icon>{{ contact_icon('bell-off' if notifications_enabled else 'bell') }}</span>
-        <span data-notifications-label>{{ 'Выключить все уведомления' if notifications_enabled else 'Включить все уведомления' }}</span>
-    </button>
-    <button type="button" data-contacts-theme-toggle>
-        <span class="menu-ico" data-contacts-theme-icon>{{ contact_icon('moon') }}</span>
-        <span data-contacts-theme-label>Тема</span>
-    </button>
-    <a href="/logout" class="danger"><span class="menu-ico">{{ contact_icon('log-out') }}</span>Выход</a>
-</div>
 <div class="sticker-peek" id="sticker-peek" hidden aria-hidden="true">
     <div class="sticker-peek-inner" id="sticker-peek-inner"></div>
 </div>
-<script>
-    (function() {
-        const btn = document.querySelector('[data-contacts-menu-btn]');
-        const panel = document.querySelector('[data-contacts-menu-panel]');
-        const themeBtn = document.querySelector('[data-contacts-theme-toggle]');
-        const themeIcon = document.querySelector('[data-contacts-theme-icon]');
-        const themeLabel = document.querySelector('[data-contacts-theme-label]');
-        if (!btn || !panel) return;
-
-        function setOpen(open) {
-            panel.classList.toggle('open', open);
-            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        }
-
-        function syncForContactsView(view) {
-            const chatOpen = view === 'feed';
-            btn.classList.toggle('chat-open', chatOpen);
-            if (chatOpen) setOpen(false);
-        }
-
-        window.__skillwoodSyncContactsMenuForView = syncForContactsView;
-
-        function syncThemeLabel() {
-            const cur = document.documentElement.getAttribute('data-bs-theme');
-            if (themeIcon) themeIcon.innerHTML = window.synapseIcon(cur === 'dark' ? 'sun' : 'moon');
-            if (themeLabel) {
-                themeLabel.textContent = cur === 'dark'
-                    ? 'Светлая тема' : 'Тёмная тема';
-            }
-        }
-
-        btn.addEventListener('click', function(e) {
-            e.stopPropagation();
-            setOpen(!panel.classList.contains('open'));
-        });
-        document.addEventListener('click', function(e) {
-            if (!panel.classList.contains('open')) return;
-            if (panel.contains(e.target) || e.target === btn) return;
-            setOpen(false);
-        });
-        document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape') setOpen(false);
-        });
-        if (themeBtn) {
-            syncThemeLabel();
-            themeBtn.addEventListener('click', function() {
-                const cur = document.documentElement.getAttribute('data-bs-theme');
-                const next = cur === 'dark' ? 'light' : 'dark';
-                document.documentElement.setAttribute('data-bs-theme', next);
-                localStorage.setItem('theme', next);
-                syncThemeLabel();
-            });
-        }
-    })();
-</script>
-
 <script>
 (function() {
     const key = 'skillwood:contacts-list-width';
@@ -4529,7 +4364,7 @@
             <div class="contact-search has-new-chat">
                 <span class="search-icon">{{ contact_icon('search') }}</span>
                 <input type="search" id="contact-search-input" autocomplete="off"
-                       aria-label="Поиск по контактам и сообщениям" placeholder="Поиск по чатам">
+                       aria-label="Поиск по контактам и сообщениям" placeholder="Поиск">
                 <span class="mobile-only archive-scope">{{ contact_icon('archive') }}Архив</span>
                 <button type="button" class="mobile-only" id="archive-search-close"
                         aria-label="Закрыть поиск в архиве">{{ contact_icon('close') }}</button>
@@ -4537,8 +4372,12 @@
                         aria-label="Закрыть поиск">{{ contact_icon('close') }}</button>
                 <button type="button" id="new-synapse-chat" class="new-synapse-chat"
                         title="Новый чат Synapse" aria-label="Новый чат Synapse">{{ contact_icon('plus') }}</button>
-                <button type="button" id="enable-notif-btn" class="enable-notif"
-                        hidden title="Включить уведомления о новых сообщениях">{{ contact_icon('bell') }}</button>
+                {% if telegram_connected %}
+                <button type="button" id="desk-stories" aria-controls="mob-stories" aria-expanded="false"
+                        title="Истории Telegram" aria-label="Истории Telegram"
+                        data-avatar="{{ '/home/avatar' if mobile_user.has_avatar else '' }}"
+                        data-initial="{{ mobile_user.initial }}" data-color="{{ mobile_user.avatar_color }}"></button>
+                {% endif %}
                 <div id="mob-search-panel">
                     <div class="mobile-only" id="mob-search-chats"></div>
                     <div class="search-results" id="search-results" role="listbox"></div>
@@ -5062,8 +4901,6 @@
                         <button type="button" class="cn-search" aria-label="Поиск по каналу">{{ contact_icon('search') }}</button>
                     </div>
                     {% endif %}
-                {% else %}
-                    {{ empty_thread() }}
                 {% endif %}
             </div>
         </div>
@@ -6300,7 +6137,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         notifBtn.hidden = (perm !== 'default');
         if (perm === 'denied') {
             notifBtn.hidden = false;
-            notifBtn.innerHTML = window.synapseIcon('bell-off');
+            notifBtn.querySelector('i').innerHTML = window.synapseIcon('bell-off');
             notifBtn.title = 'Уведомления отключены в настройках браузера';
         }
     }
@@ -9782,9 +9619,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         window.mobileChats?.setView(view);
         document.documentElement.dataset.contactsView = view;
         document.body.dataset.contactsView = view;
-        if (window.__skillwoodSyncContactsMenuForView) {
-            window.__skillwoodSyncContactsMenuForView(view);
-        }
         // d-md-flex (а не d-md-block!) — иначе на md+ bootstrap-овский
         // `display: block !important` перебьёт наш `display: flex` на
         // #col-list / #col-feed, и внутренний скролл .contact-list / .feed
@@ -10594,7 +10428,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 if (delta < 0) list.scrollTop += delta;
             }
         }
-        feed.innerHTML = `{{ empty_thread() }}`;
+        feed.replaceChildren();
         document.title = 'Контакты';
         if (opts.push !== false) {
             history[opts.replace ? 'replaceState' : 'pushState']({contactId: null}, '',
@@ -10881,8 +10715,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 + '<span class="cf-label">Повторить</span></button>';
         }
         html += '<button type="button" class="cf-btn manage" data-folder-manage="1"'
-            + ' title="Настроить папки ' + escapeHtml(activeFolder) + '">'
-            + window.synapseIcon('settings') + '<span class="cf-label">Ред.</span></button>';
+            + ' title="Настроить папки ' + escapeHtml(activeFolder) + '" aria-label="Настроить папки">'
+            + window.synapseIcon('folder') + window.synapseIcon('settings')
+            + '<span class="cf-label">Ред.</span></button>';
         rail.innerHTML = html;
     }
 
@@ -11384,10 +11219,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (deleteFolder) {
             e.preventDefault();
             deleteFolderFromModal(deleteFolder.dataset.folderDelete || '');
-            return;
-        }
-        if (e.target.closest('[data-start-chat]')) {
-            document.getElementById('mob-compose').click();
             return;
         }
         if (e.target.closest('[data-thread-search]')) {
@@ -14708,8 +14539,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function basePlaceholder() {
-        if (!archiveMode() && window.mobileChats?.active()) return 'Поиск';
-        return 'Поиск по чатам';
+        return archiveMode() && window.mobileChats?.active() ? 'Поиск по чатам' : 'Поиск';
     }
 
     function newChatPlaceholder(source) {

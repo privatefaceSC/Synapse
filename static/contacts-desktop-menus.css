@@ -1,6 +1,60 @@
 /* Desktop-only floating surfaces. The mobile UI has its own glass styles. */
 @media (min-width: 768px) {
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+    .desk-settings-backdrop {
+        position:fixed; inset:0; z-index:2100; background:#02081773;
+        -webkit-backdrop-filter:blur(5px); backdrop-filter:blur(5px);
+        animation:desk-settings-shade-in .18s ease both;
+    }
+    #mob-settings.desk-settings-panel {
+        display:block; position:fixed; z-index:2101; inset:0 auto 0 0;
+        width:min(316px, 94vw); height:100dvh; max-height:100dvh;
+        padding:18px 14px 28px; overflow-y:auto; overscroll-behavior:contain;
+        color:var(--desk-ink); background:var(--desk-popover);
+        border-right:1px solid var(--desk-edge); border-radius:0 24px 24px 0;
+        box-shadow:var(--desk-shadow); opacity:1; visibility:visible; pointer-events:auto;
+        -webkit-backdrop-filter:blur(28px) saturate(155%); backdrop-filter:blur(28px) saturate(155%);
+        scrollbar-width:thin; scrollbar-color:var(--desk-edge) transparent;
+        animation:desk-settings-in .2s cubic-bezier(.2,.7,.25,1) both;
+    }
+    #mob-settings.desk-settings-panel .desk-settings-title:not([hidden]) {
+        display:block; margin:0 42px 2px 3px; font-size:21px; font-weight:700;
+        letter-spacing:-.4px; color:var(--desk-ink);
+    }
+    #mob-settings.desk-settings-panel .desk-settings-close:not([hidden]) {
+        display:grid; place-items:center; position:absolute; top:14px; right:14px;
+        width:36px; height:36px; border:0; border-radius:50%; padding:0;
+        background:var(--desk-glass); box-shadow:var(--desk-sheen); color:var(--desk-ink);
+        cursor:pointer;
+    }
+    #mob-settings.desk-settings-panel .desk-settings-close svg { width:18px; height:18px }
+    #mob-settings.desk-settings-panel .desk-settings-close:hover { color:var(--desk-blue); background:var(--desk-hover) }
+    #mob-settings.desk-settings-panel .mob-edit {
+        position:absolute; top:58px; right:16px; height:32px; width:auto;
+        padding:0 11px; font-size:12px; color:var(--desk-blue); background:var(--desk-glass);
+        border-radius:20px; box-shadow:var(--desk-sheen);
+    }
+    #mob-settings.desk-settings-panel .mob-identity { padding:17px 0 4px; gap:3px; border-radius:16px }
+    #mob-settings.desk-settings-panel .mob-identity:hover { background:var(--desk-hover) }
+    #mob-settings.desk-settings-panel .mob-identity .avatar { width:75px; height:75px; margin-bottom:5px; font-size:28px }
+    #mob-settings.desk-settings-panel .mob-identity strong { font-size:19px; line-height:1.2 }
+    #mob-settings.desk-settings-panel .mob-identity :is(small,span:not(.avatar)) { color:var(--desk-muted); font-size:12px }
+    #mob-settings.desk-settings-panel .mob-box { margin:12px 0; border-radius:17px; overflow:hidden }
+    #mob-settings.desk-settings-panel .mob-row { min-height:43px; padding:7px 10px!important; font-size:13px }
+    #mob-settings.desk-settings-panel .mob-row > i { flex-basis:26px; height:26px; border-radius:8px }
+    #mob-settings.desk-settings-panel .mob-row > i svg { width:17px; height:17px }
+    #mob-settings.desk-settings-panel :is(a,button,select):focus-visible {
+        outline:2px solid var(--desk-blue); outline-offset:-2px;
+    }
+    .desk-settings-backdrop.desk-settings-closing { animation:desk-settings-shade-out .18s ease both }
+    #mob-settings.desk-settings-panel.desk-settings-closing { animation:desk-settings-out .18s ease both }
+    @keyframes desk-settings-in { from { transform:translateX(-100%); opacity:.7 } }
+    @keyframes desk-settings-out { to { transform:translateX(-100%); opacity:.7 } }
+    @keyframes desk-settings-shade-in { from { opacity:0 } }
+    @keyframes desk-settings-shade-out { to { opacity:0 } }
+    @media (prefers-reduced-motion: reduce) {
+        .desk-settings-backdrop, #mob-settings.desk-settings-panel { animation:none }
+    }
+    body.contacts-locked :is(.popover-menu, .send-menu,
                             .selection-delete-menu, .edits-popover, .emoji-picker) {
         color: var(--desk-ink, #172033);
         background: var(--desk-popover, rgba(247, 249, 253, .94));
@@ -10,11 +64,11 @@
         -webkit-backdrop-filter: blur(26px) saturate(155%);
         backdrop-filter: blur(26px) saturate(155%);
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+    body.contacts-locked :is(.popover-menu, .send-menu,
                             .selection-delete-menu) {
         padding: 6px;
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+    body.contacts-locked :is(.popover-menu, .send-menu,
                             .selection-delete-menu) > :is(button, a) {
         display: flex;
         align-items: center;
@@ -31,26 +85,26 @@
         text-decoration: none;
         transition: color .14s ease, background-color .14s ease;
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+    body.contacts-locked :is(.popover-menu, .send-menu,
                             .selection-delete-menu) > :is(button, a):hover {
         color: var(--desk-ink, #172033);
         background: var(--desk-hover, rgba(58, 106, 170, .1));
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+    body.contacts-locked :is(.popover-menu, .send-menu,
                             .selection-delete-menu) > :is(button, a):focus-visible {
         outline: 2px solid var(--desk-blue, #3186ed);
         outline-offset: -2px;
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel) > .danger,
+    body.contacts-locked .popover-menu > .danger,
     body.contacts-locked .selection-delete-menu > button {
         color: var(--desk-danger, #d94146);
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel) > .danger:hover,
+    body.contacts-locked .popover-menu > .danger:hover,
     body.contacts-locked .selection-delete-menu > button:hover {
         color: var(--desk-danger, #d94146);
         background: rgba(235, 70, 77, .12);
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu)
+    body.contacts-locked :is(.popover-menu, .send-menu)
         :is(.menu-ico, .sm-ico) {
         width: 19px;
         height: 19px;
@@ -58,7 +112,7 @@
         color: currentColor;
         opacity: .8;
     }
-    body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel) :is(.menu-divider, hr) {
+    body.contacts-locked .popover-menu :is(.menu-divider, hr) {
         height: 1px;
         margin: 5px 8px;
         border: 0;
@@ -229,7 +283,7 @@
     #profile-panel :is(.danger, .danger .ico, .danger .row-label) { color: var(--desk-danger) }
     #profile-panel .danger:hover { background: #ff46461a }
     @media (prefers-reduced-motion: reduce) {
-        body.contacts-locked :is(.popover-menu, .contacts-app-menu-panel, .send-menu,
+        body.contacts-locked :is(.popover-menu, .send-menu,
                                 .selection-delete-menu) :is(button, a) { transition: none; }
     }
 }

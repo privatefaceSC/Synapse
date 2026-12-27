@@ -1,0 +1,115 @@
+@media (min-width:768px) {
+    /* Compact author avatars fit in the right end of the search field. */
+    #col-list #desk-stories {
+        width:44px; height:32px; min-width:44px; padding:0;
+        align-items:center; justify-content:center; border:0;
+        border-radius:18px; background:transparent; color:var(--desk-ink);
+        cursor:pointer;
+    }
+    #col-list #desk-stories:hover {
+        background:var(--desk-hover);
+    }
+    /* Once the full row is visible, the search field is clear. Hover or
+       keyboard focus reveals the same control for manual collapse. */
+    #col-list #desk-stories { transition:opacity .16s ease }
+    @media (hover:hover) {
+        #col-list.desk-stories-open:not(.desk-stories-entering) .contact-search:not(:hover) #desk-stories:not(:focus-visible) {
+            opacity:0; pointer-events:none;
+        }
+    }
+    #desk-stories .desk-story-faces {
+        display:flex; align-items:center; justify-content:center;
+        width:100%; height:100%; pointer-events:none;
+    }
+    #desk-stories .desk-story-mini {
+        display:grid; place-items:center; position:relative; overflow:hidden;
+        width:25px; height:25px; flex:none; border-radius:50%;
+        color:#fff; font-size:11px; font-weight:700; line-height:1;
+        background:#738ba3; border:2px solid var(--desk-sidebar);
+        box-shadow:0 0 0 1px color-mix(in srgb,var(--desk-muted) 50%,transparent);
+    }
+    #desk-stories .desk-story-mini + .desk-story-mini { margin-left:-8px }
+    #desk-stories .desk-story-mini.is-unread {
+        box-shadow:0 0 0 1.5px #23b6b1;
+    }
+    #desk-stories .desk-story-mini img {
+        display:block; position:absolute; inset:0; width:100%; height:100%;
+        border-radius:50%; object-fit:cover;
+    }
+    #desk-stories[aria-busy="true"] { cursor:progress }
+    #desk-stories[aria-busy="true"]::after {
+        content:""; position:absolute; inset:2px 6px; border-radius:50%;
+        border:1.5px solid transparent; border-top-color:var(--desk-blue);
+        pointer-events:none; animation:desk-story-loading .8s linear infinite;
+    }
+    @keyframes desk-story-loading { to { rotate:360deg } }
+
+    /* The strip stays mounted while closed so its collapse can animate. */
+    #col-list #mob-stories:not([hidden]) {
+        display:block; flex:none; min-height:0; height:0; overflow:hidden;
+        opacity:0; pointer-events:none;
+        transition:height .25s cubic-bezier(.2,.7,.2,1), opacity .17s ease;
+    }
+    #col-list.desk-stories-open #mob-stories:not([hidden]) {
+        height:83px; opacity:1; pointer-events:auto;
+    }
+    #col-list.desk-stories-open.desk-stories-entering #mob-stories:not([hidden]) {
+        height:0; opacity:0; pointer-events:none;
+    }
+    #col-list #mob-stories .mob-story-track {
+        display:flex; gap:4px; padding:2px 14px 6px; margin:0;
+        overflow-x:auto; overflow-y:hidden; scrollbar-width:thin;
+        scrollbar-color:var(--desk-edge) transparent;
+        overscroll-behavior-x:contain;
+    }
+    #col-list #mob-stories .mob-story-track button {
+        display:grid; justify-items:center; align-content:start; gap:4px;
+        flex:0 0 63px; width:63px; padding:2px; min-width:0;
+        border:0; border-radius:14px; background:transparent; color:var(--desk-ink);
+        font:inherit; cursor:pointer;
+        opacity:0; transform:translate(24px,-12px) scale(.5);
+        transform-origin:50% 24px;
+        transition:transform .25s cubic-bezier(.2,.7,.2,1), opacity .17s ease,
+                   background-color .15s ease;
+    }
+    #col-list.desk-stories-open #mob-stories .mob-story-track button {
+        opacity:1; transform:translateY(0) scale(1);
+    }
+    #col-list.desk-stories-open.desk-stories-entering #mob-stories .mob-story-track button {
+        opacity:0; transform:translate(24px,-12px) scale(.5);
+    }
+    #col-list #mob-stories .mob-story-track button:hover { background:var(--desk-hover) }
+    #col-list #mob-stories .story-ring {
+        display:block; padding:2px; border-radius:50%; --seen:var(--desk-muted);
+    }
+    #col-list #mob-stories .story-face {
+        display:grid; place-items:center; position:relative; overflow:hidden;
+        width:48px; height:48px; border:2px solid var(--desk-sidebar);
+        border-radius:50%; color:#fff; font-size:18px; font-weight:600;
+    }
+    #col-list #mob-stories .story-face img {
+        position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+        border-radius:50%;
+    }
+    #col-list #mob-stories .story-label {
+        max-width:59px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+        font-size:11.5px; line-height:15px; color:var(--desk-ink);
+    }
+    #col-list #mob-stories .seen .story-label { color:var(--desk-muted) }
+
+    /* Native modal keeps the viewer above the dimmed application. */
+    #story-viewer[open] {
+        inset:0; margin:auto; width:min(475px, 54dvh, calc(100vw - 32px));
+        height:min(95dvh, calc(100dvh - 24px)); max-width:none; max-height:none;
+        border-radius:24px; box-shadow:var(--desk-shadow);
+    }
+    #story-viewer::backdrop {
+        background:rgba(3,8,21,.78);
+        -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+    }
+    @media (prefers-reduced-motion:reduce) {
+        #col-list #desk-stories, #col-list #mob-stories:not([hidden]),
+        #col-list #mob-stories .mob-story-track button { transition:none }
+        #desk-stories[aria-busy="true"]::after { animation:none }
+    }
+}

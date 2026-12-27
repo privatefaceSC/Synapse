@@ -1,5 +1,6 @@
 /* The same controls serve both layouts. Only the desktop has two visible panes. */
-.desk-archive, .desk-chat-tools, #desk-stories { display:none }
+.desk-chat-tools, #desk-stories { display:none }
+@media (max-width:767.98px) { #mob-settings #enable-notif-btn, #chat-folder-bar .manage svg:first-child { display:none } }
 @media (min-width:768px) {
     body.contacts-locked {
         --desk-ink:#172330;
@@ -77,92 +78,72 @@
         overscroll-behavior:contain;
     }
     /* A single toolbar above the list, including during SPA navigation. */
-    #mob-head, #col-list .archive-head:not([hidden]), #mob-people header {
+    #col-list .archive-head:not([hidden]), #mob-people header {
         display:flex; flex:none; align-items:center; gap:9px; height:66px;
-        padding:0 15px 0 60px; margin:0;
+        padding:0 14px; margin:0;
     }
-    #mob-title,#col-list .archive-title,#mob-people header strong {
+    #col-list .archive-title,#mob-people header strong {
         margin-right:auto; font-size:23px; font-weight:700; letter-spacing:-.6px;
         color:var(--desk-ink); opacity:1; cursor:default; pointer-events:none;
     }
-    #mob-edit, #mob-list-count, #mob-title::before, #col-list .archive-sub { display:none }
+    #mob-head {
+        position:absolute; top:11px; right:11px; display:flex; z-index:21;
+    }
+    #mob-head :is(#mob-edit,#mob-title), #mob-list-count, #col-list .archive-sub { display:none }
     body.contacts-locked .contacts-app-menu-btn, #col-list .archive-back,
-    .contacts-locked :is(button,a).mob-glass, #mob-head :is(.desk-archive,#desk-stories), .desk-chat-tools button {
+    .contacts-locked :is(button,a).mob-glass, .desk-chat-tools button {
         display:inline-flex; align-items:center; justify-content:center;
         border:0; width:37px; height:37px; flex:none; padding:0;
         border-radius:50%; box-shadow:var(--desk-sheen);
         color:var(--desk-ink); background:var(--desk-glass);
         transition:background-color .15s,transform .15s,color .15s;
     }
-    body.contacts-locked .contacts-app-menu-btn { left:14px; top:14px }
+    body.contacts-locked .contacts-app-menu-btn { left:10px; top:11px }
     body.contacts-locked:has(#col-list[data-section]:not([data-section=chats])) .contacts-app-menu-btn,
     body.contacts-locked:has(.archive-head:not([hidden])) .contacts-app-menu-btn { display:none }
     .contacts-locked .contacts-app-menu-icon { width:16px; height:12px }
     .contacts-locked .contacts-app-menu-icon span { height:1.75px }
-    #mob-head :is(.desk-archive,#desk-stories) svg, .mob-glass svg, .desk-chat-tools svg { width:19px; height:19px }
-    #mob-people header,#col-list .archive-head:not([hidden]) { padding-inline:14px }
-    #mob-compose.mob-blue, .contacts-locked .mob-blue, #feed .desk-welcome button, #feed #composer-send {
+    .mob-glass svg, .desk-chat-tools svg { width:19px; height:19px }
+    #mob-compose.mob-blue, .contacts-locked .mob-blue, #feed #composer-send {
         color:white; background:linear-gradient(148deg,#239cff,#0767e4);
         box-shadow:inset 0 1px 1px #ffffff73,0 3px 10px #007bff31;
     }
     #mob-compose svg { margin-left:2px; stroke-width:1.8 }
-    #contacts-shell :is(button,a).mob-glass:hover, #mob-head .desk-archive:hover, .desk-chat-tools button:hover,
+    #contacts-shell :is(button,a).mob-glass:hover, .desk-chat-tools button:hover,
     body.contacts-locked .contacts-app-menu-btn:is(:hover,[aria-expanded=true]), #col-list .archive-back:hover {
         color:var(--desk-blue); background-color:var(--desk-tab);
     }
-    #contacts-shell .mob-blue:hover,#feed .desk-welcome button:hover,#feed #composer-send:hover {
+    #contacts-shell .mob-blue:hover,#feed #composer-send:hover {
         color:white; filter:brightness(1.09);
     }
-    #contacts-shell :is(button.mob-glass,.desk-archive,.desk-chat-tools button):active { transform:scale(.94) }
+    #contacts-shell :is(button.mob-glass,.desk-chat-tools button):active { transform:scale(.94) }
 
-    #mob-head #desk-stories:is(:hover,[aria-expanded=true]) { color:var(--desk-blue); background:var(--desk-tab) }
-    #mob-head #desk-stories[aria-busy=true] { cursor:progress }
-    @media (prefers-reduced-motion:no-preference) {
-        #desk-stories[aria-busy=true] circle { transform-origin:center; animation:desk-story-loading 1s linear infinite }
-        @keyframes desk-story-loading { to { transform:rotate(324deg) } }
+    /* Keep search and both toolbar actions on one line. The ribbon stays
+       before search in the DOM for the phone's pull-down interaction. */
+    #col-list .contact-search { order:-1; margin:10px 56px 9px; padding:0; z-index:20 }
+    #col-list .archive-head:not([hidden]) { order:-2 }
+    #col-list .archive-head:not([hidden]) ~ .contact-search { margin:0 14px 9px }
+    #desk-stories {
+        display:flex; position:absolute; top:50%; transform:translateY(-50%); right:6px;
+        border:none; padding:0; background:transparent; cursor:pointer;
     }
-    #col-list.desk-stories-open #mob-stories:not([hidden]) { display:block; min-height:0; flex:none }
-    .mob-story-track {
-        display:flex; gap:5px; margin:0 12px 9px; overflow-x:auto; scrollbar-width:thin;
-        scrollbar-color:var(--desk-edge) transparent;
-    }
-    .mob-story-track button { display:grid; justify-items:center; gap:4px; flex:none; width:62px; padding:2px; border-radius:14px }
-    .mob-story-track button:hover { background:var(--desk-hover) }
-    .story-ring { border-radius:50%; padding:2px; --seen:var(--desk-muted) }
-    .story-face {
-        display:grid; place-items:center; border-radius:50%; border:2px solid var(--desk-sidebar);
-        position:relative; height:47px; width:47px; color:white; font-size:18px; font-weight:600;
-    }
-    .story-face img { position:absolute; inset:0; width:100%; height:100%; border-radius:50%; object-fit:cover }
-    .story-label { font-size:11.5px; white-space:nowrap; max-width:58px; overflow:hidden; text-overflow:ellipsis }
-    #story-viewer[open] {
-        inset:0; margin:auto; width:min(475px,54dvh); height:95dvh; border-radius:24px;
-        box-shadow:var(--desk-shadow);
-    }
-    #story-viewer::backdrop { background:#030815c2; -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px) }
-    @container (max-width:280px) {
-        #col-list #mob-head { gap:5px; padding-inline:54px 8px }
-        #mob-head :is(#mob-compose,#desk-stories,.desk-archive) { width:34px; height:34px }
-    }
-
-    /* Search, service switcher, and horizontal personal folders. */
-    #col-list .contact-search { margin:0 14px 10px; padding:0; z-index:20 }
+    #col-list .archive-head:not([hidden]) ~ .contact-search #desk-stories { display:none }
     #col-list .contact-search input, #mob-people input, .mob-compose-page input[type=search] {
         display:block; height:39px; padding:8px 13px 8px 37px;
         border:1px solid transparent; border-radius:24px;
         color:var(--desk-ink); background:var(--desk-input); font-size:14px;
         box-shadow:none; text-align:left;
     }
-    #col-list .contact-search:has(#enable-notif-btn:not([hidden])) input { padding-right:42px }
+    #col-list:has(#mob-head:not([hidden])) .contact-search:has(#desk-stories) input { padding-right:54px }
     #col-list .contact-search input::placeholder,#mob-people input::placeholder { color:var(--desk-muted); opacity:1 }
     #col-list .contact-search input:focus,#mob-people input:focus,.mob-compose-page input:focus {
         background:var(--desk-popover); border-color:var(--desk-blue); box-shadow:0 0 0 3px #348fff1c; outline:0;
     }
     #col-list .contact-search .search-icon { color:var(--desk-muted); opacity:1; display:flex; pointer-events:none }
-    #col-list #enable-notif-btn {
-        background:transparent; color:var(--desk-blue); border:0; right:4px; border-radius:50%; width:31px; height:31px;
+    @container (max-width:320px) {
+        #col-list .contact-search .search-icon { display:none }
+        #col-list .contact-search input { padding-left:13px }
     }
-    #col-list #enable-notif-btn:hover { background:var(--desk-hover) }
     #col-list #new-synapse-chat { display:none }
     #col-list .search-results {
         max-height:calc(100dvh - 135px); border-radius:18px; border:1px solid var(--desk-edge);
@@ -170,53 +151,42 @@
         -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px);
     }
     #col-list .search-results .search-result:hover { background:var(--desk-hover) }
-    #messenger-folders {
-        position:relative; gap:2px; margin:0 14px 10px; padding:3px; border-radius:24px;
-        background:var(--desk-input); box-shadow:inset 0 0 0 1px var(--desk-edge);
+    /* Text-only tabs for services and folders. Keep the folder editor reachable
+       at the trailing edge when the user's folders overflow horizontally. */
+    #messenger-folders, #chat-folder-bar:not([hidden]) {
+        position:relative; flex:none; flex-direction:row; width:auto; align-items:center;
+        padding:0; margin:0 12px; gap:4px; background:none; box-shadow:none;
+        border:0; border-radius:0; overflow:auto hidden; scrollbar-width:none;
     }
     #messenger-folders:empty { display:none }
-    #messenger-folders .mf-btn {
-        display:flex; align-items:center; justify-content:center; gap:5px; flex:1 0 auto;
-        min-height:30px; padding:3px 7px; color:var(--desk-muted); font-size:13px; font-weight:500;
-        background:transparent; border:0; box-shadow:none; transform:none;
-    }
-    #messenger-folders .mf-btn:hover { background:var(--desk-hover); color:var(--desk-ink) }
-    #messenger-folders .mf-btn.active {
-        background:var(--desk-tab); color:var(--desk-ink); font-weight:600; box-shadow:var(--desk-sheen);
-    }
-    #messenger-folders .mf-btn.drag-over { box-shadow:inset 0 0 0 2px var(--desk-blue) }
-    #messenger-folders .mf-count {
-        display:inline-grid; place-items:center; min-width:17px; height:17px; margin:0; padding:0 4px;
-        background:color-mix(in srgb,currentColor 13%,transparent); border-radius:10px; opacity:1;
-        font-size:11px; font-weight:500; line-height:1;
-    }
+    #messenger-folders::-webkit-scrollbar,#chat-folder-bar::-webkit-scrollbar { display:none }
     #col-list .chat-list-stage { flex-direction:column; gap:0 }
-    #chat-folder-bar:not([hidden]) {
-        flex:none; flex-direction:row; width:auto; padding:0 3px; margin:-3px 12px 5px;
-        border:0; border-radius:0; border-bottom:1px solid var(--desk-edge); background:none;
-        overflow:auto hidden; align-items:center; gap:8px;
+    #messenger-folders .mf-btn, #chat-folder-bar .cf-btn {
+        display:flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto;
+        min-height:36px; margin:0; padding:0 9px; color:var(--desk-muted); font:inherit;
+        font-size:14px; font-weight:500; line-height:1.2; white-space:nowrap; position:relative;
+        background:none; box-shadow:none; border:none; border-radius:0; transform:none;
     }
-    #chat-folder-bar .cf-btn {
-        display:flex; flex-direction:row; gap:4px; min-height:37px; width:auto; margin:0; padding:2px 5px;
-        border:0; border-radius:0; box-shadow:none; background:none; color:var(--desk-muted); font-size:15px;
+    #messenger-folders .mf-btn { flex:1 0 auto; padding:0 5px }
+    #messenger-folders .mf-btn:hover,#chat-folder-bar .cf-btn:hover { color:var(--desk-ink) }
+    #messenger-folders .mf-btn.active,#chat-folder-bar .cf-btn.active { color:var(--desk-blue) }
+    #messenger-folders .mf-btn.active::after,#chat-folder-bar .cf-btn.active::after {
+        content:""; position:absolute; bottom:0; left:8px; right:8px; height:3px;
+        background:currentColor; border-radius:3px 3px 0 0;
     }
-    #chat-folder-bar .cf-btn:hover,#chat-folder-bar .cf-btn.active { color:var(--desk-blue); transform:none }
-    #chat-folder-bar .cf-btn.active { box-shadow:inset 0 -2px currentColor }
-    #chat-folder-bar .cf-btn .cf-label { font:600 13px/1.3 "Segoe UI",sans-serif; width:auto; max-width:142px }
-    #chat-folder-bar .cf-count { position:static; border:none; font-size:11px; background:#0b80f0 }
-    #chat-folder-bar .cf-divider { width:1px; height:17px; background:var(--desk-edge) }
+    #messenger-folders .mf-btn.drag-over { box-shadow:inset 2px 0 var(--desk-blue) }
+    #chat-folder-bar:not([hidden]) { font-size:13px; scroll-padding-inline-end:39px }
+    #chat-folder-bar .cf-btn .cf-label { font:inherit; width:auto; padding:0; max-width:160px }
+    #messenger-folders .mf-count,#chat-folder-bar .cf-divider,
+    #chat-folder-bar .cf-btn:not(.manage) > :not(.cf-label),#chat-folder-bar .manage > :not(:first-child) { display:none }
     #chat-folder-bar .cf-btn.manage {
         position:sticky; right:0; margin-left:auto; background:var(--desk-sidebar);
-        box-shadow:-8px 0 6px var(--desk-sidebar); border-radius:12px;
+        box-shadow:-8px 0 6px var(--desk-sidebar); width:36px;
     }
-    #chat-folder-bar .cf-btn.manage .cf-label { display:none }
-    @container (max-width:380px) {
-        #messenger-folders .mf-btn { font-size:12.5px; padding-inline:5px; gap:3px }
-        #messenger-folders .mf-count { display:none }
-    }
-    @container (max-width:300px) {
-        #messenger-folders { margin-inline:7px }
-        #messenger-folders .mf-btn { padding-inline:3px; font-size:12px }
+    #chat-folder-bar .manage svg { width:18px; height:18px }
+    @container (max-width:320px) {
+        #messenger-folders { margin-inline:7px; gap:0 }
+        #messenger-folders .mf-btn { font-size:13px; padding-inline:3px }
     }
 
     /* Keep a row's position stable when the pointer or a badge comes and goes. */
@@ -344,18 +314,6 @@
         align-self:center; margin:auto; padding:9px 18px; border-radius:22px;
         background:var(--desk-glass); box-shadow:var(--desk-sheen); color:var(--desk-muted);
     }
-    #feed > .desk-welcome {
-        display:flex; flex-direction:column; align-items:center; gap:9px;
-        width:min(340px,90%); padding:30px 20px; text-align:center;
-        border-radius:34px; font-size:14px;
-    }
-    #feed .desk-welcome img { border-radius:18px; box-shadow:0 6px 15px #0411282e }
-    #feed .desk-welcome strong { font-size:26px; letter-spacing:-.7px; color:var(--desk-ink) }
-    #feed .desk-welcome button {
-        display:inline-flex; align-items:center; gap:7px; border:0; cursor:pointer;
-        padding:10px 19px; margin-top:10px; border-radius:24px; font-size:14px; font-weight:600;
-    }
-    #feed .desk-welcome button svg { width:17px; height:17px }
     #feed > :is(.empty-state,.feed-header,.pinned-bar,.channel-notice),
     #feed #composer > :is(textarea,.attach-btn,.voice-btn:not(.recording)),#scroll-fab {
         -webkit-backdrop-filter:blur(18px) saturate(145%); backdrop-filter:blur(18px) saturate(145%);
@@ -444,7 +402,7 @@
         #feed-header .avatar { width:38px; height:38px }
     }
     @media (prefers-reduced-motion:reduce) {
-        #contacts-shell :is(.mob-glass,.desk-archive,.contact-row,.avatar,.desk-chat-tools button,#composer > button) { transition:none }
+        #contacts-shell :is(.mob-glass,.contact-row,.avatar,.desk-chat-tools button,#composer > button) { transition:none }
         #contact-list .contact-row:hover .avatar { transform:none }
     }
 }

@@ -4,7 +4,11 @@
 </span>
 {%- endmacro %}
 {% macro setting(icon, color, label, href='', id='', detail='') -%}
-{% if href %}<a href="{{ href }}"{% else %}<button type="button" id="{{ id }}"{% endif %} class="mob-row">
+{% if href %}<a href="{{ href }}"{% else %}<button type="button" id="{{ id }}"
+    {% if id == 'mob-alerts' %}data-global-notifications-toggle data-global-notifications-enabled="{{ '1' if notifications_enabled else '0' }}"
+    aria-pressed="{{ 'true' if notifications_enabled else 'false' }}"
+    aria-label="{{ 'Выключить все уведомления' if notifications_enabled else 'Включить все уведомления' }}"{% endif %}
+    {% if id == 'enable-notif-btn' %}hidden{% endif %}{% endif %} class="mob-row">
     <i style="--tile:{{ color }}">{{ contact_icon(icon) }}</i><span>{{ label }}</span>
     {% if detail %}<small>{{ detail }}</small>{% endif %}
     {% if id == 'mob-alerts' %}<b class="mob-switch"></b>{% else %}{{ contact_icon('chevron-right') }}{% endif %}
@@ -13,16 +17,6 @@
 <header id="mob-head" class="mobile-only"{% if archive_mode %} hidden{% endif %}>
     <button class="mob-glass" id="mob-edit">Изм.</button>
     <button id="mob-title" type="button" disabled aria-controls="mob-stories">Чаты</button>
-    {% if telegram_connected %}
-    <button type="button" id="desk-stories" aria-controls="mob-stories" aria-expanded="false"
-            title="Истории Telegram" aria-label="Истории Telegram">
-        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <circle cx="12" cy="12" r="9.5" stroke-dasharray="14 3 8 3 11 3 15 3" transform="rotate(-36 12 12)"/>
-            <path d="M10 8.5v7l5.5-3.5Z" fill="currentColor" stroke-width="1.2"/>
-        </svg>
-    </button>
-    {% endif %}
-    <a class="desk-archive" href="/contacts?archived=1" aria-label="Архив" title="Архив">{{ contact_icon('archive') }}</a>
     <button id="mob-compose" class="mob-glass mob-blue" aria-label="Новый чат" title="Новый чат">
         <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M13 3.5H6A3.5 3.5 0 0 0 2.5 7v11A3.5 3.5 0 0 0 6 21.5h11a3.5 3.5 0 0 0 3.5-3.5v-7"/>
@@ -39,6 +33,8 @@
 <section class="mobile-only mob-page" id="mob-settings" inert
          data-first="{{ mobile_user.name or '' }}" data-last="{{ mobile_user.surname or '' }}"
          data-email="{{ mobile_user.email or '' }}" data-username="{{ mobile_user.username or '' }}">
+    <button type="button" class="desk-settings-close" id="desk-settings-close" hidden aria-label="Закрыть настройки">{{ contact_icon('close') }}</button>
+    <h2 class="desk-settings-title" id="desk-settings-title" hidden>Настройки</h2>
     <a class="mob-glass mob-edit" href="/profile">Изм.</a>
     <a class="mob-identity" href="/profile">{{ account_avatar() }}
         <strong>{{ mobile_user.name }} {{ mobile_user.surname or '' }}</strong>
@@ -47,14 +43,19 @@
     </a>
     <div class="mob-box"><button type="button" class="mob-row mob-action" id="mob-photo">{{ contact_icon('image') }} Изменить фотографию</button></div>
     <input type="file" id="mob-photo-file" accept="image/jpeg,image/png,image/webp" hidden>
-    <div class="mob-box">{{ setting('send','#239bd8','Мой профиль',id='mob-telegram',detail='Telegram') }}</div>
+    <div class="mob-box">{{ setting('send','#239bd8','Профиль Telegram',id='mob-telegram') }}</div>
     <div class="mob-box">
         {{ setting('archive','#3189ff','Архив','/contacts?archived=1') }}
+        <button type="button" class="mob-row" id="desk-synapse-profile" hidden>
+            <i style="--tile:#4c91f8">{{ contact_icon('user') }}</i><span>Мой профиль</span>
+            <small>Synapse</small>{{ contact_icon('chevron-right') }}
+        </button>
         {{ setting('smartphone','#ffa519','Устройства','/devices') }}
         {{ setting('download','#32ae6c','Клиент Android','/download') }}
     </div>
     <div class="mob-box">
         {{ setting('bell','#ff4451','Уведомления',id='mob-alerts') }}
+        {{ setting('bell','#3189ff','Уведомления браузера',id='enable-notif-btn') }}
         {{ setting('moon','#6460dc','Тема',id='mob-theme',detail='Тёмная') }}
         <label class="mob-row"><i style="--tile:#389adb">{{ contact_icon('globe') }}</i><span>Язык перевода</span>
             <select id="mob-language" aria-label="Язык перевода">

@@ -7,10 +7,65 @@
     const ribbon = $('#mob-stories');
     const track = $('.mob-story-track', ribbon);
     const desktop = $('#desk-stories');
+    const list = $('#contact-list');
     const wanted = () => active() || column.classList.contains('desk-stories-open');
-    const archived = () => $('#contact-list').dataset.archiveMode === '1';
+    const archived = () => list.dataset.archiveMode === '1';
     const reads = new Map();
     let groups = [], expiresAt = 0, expiryTimer, refreshed = 0, loading = null;
+    let miniRequest = null, miniRequested = false;
+
+    // The compact desktop button shows the first story authors. Its fallback
+    // is the signed-in user's existing avatar, never story media.
+    function renderDesktopMini(authors = []) {
+        if (!desktop || active()) return;
+        const shown = [...authors].slice(0, 2);
+        const source = shown.length ? shown : [{name:desktop.dataset.initial || '•',
+            avatar:desktop.dataset.avatar || '', color:desktop.dataset.color || '', unread:0}];
+        const faces = document.createElement('span');
+        faces.className = 'desk-story-faces';
+        faces.setAttribute('aria-hidden', 'true');
+        for (const author of source) {
+            const face = document.createElement('span');
+            face.className = 'desk-story-mini' + (author.unread ? ' is-unread' : '');
+            if (author.color) face.style.backgroundColor = author.color;
+            face.textContent = Array.from(author.name || '•')[0] || '•';
+            if (author.avatar) {
+                const image = new Image();
+                image.alt = '';
+                image.draggable = false;
+                image.decoding = 'async';
+                image.onerror = () => image.remove();
+                image.src = author.avatar;
+                face.append(image);
+            }
+            faces.append(face);
+        }
+        desktop.replaceChildren(faces);
+        desktop.setAttribute('aria-label', column.classList.contains('desk-stories-open')
+            ? 'Свернуть истории' : 'Раскрыть истории');
+    }
+
+    // One idle metadata request is enough for the collapsed button. Opening
+    // the ribbon is what requests story details and their media.
+    function prefetchDesktopAuthors() {
+        if (!desktop || active() || archived() || document.hidden || miniRequested || list.dataset.telegramConnected !== '1') return;
+        miniRequested = true;
+        const request = miniRequest = new AbortController();
+        const timeout = setTimeout(() => request.abort(), 12000);
+        api('/telegram/stories/authors.json', null, request.signal)
+            .then(data => {
+                if (miniRequest !== request || !Array.isArray(data.groups) || refreshed) return;
+                renderDesktopMini(data.groups);
+            }).catch(() => {})
+            .finally(() => { clearTimeout(timeout); if (miniRequest === request) miniRequest = null; });
+    }
+    if (desktop) {
+        desktop.setAttribute('aria-controls', 'mob-stories');
+        desktop.setAttribute('aria-expanded', 'false');
+        if (!active()) renderDesktopMini();
+        const idle = window.requestIdleCallback || (fn => setTimeout(fn, 350));
+        idle(prefetchDesktopAuthors, {timeout:2000});
+    }
 
     // Measure the fully spread row only when its geometry changes. While the
     // finger moves, the same buttons follow the shared CSS progress value.
@@ -38,7 +93,9 @@
             title.setAttribute('aria-expanded', String(expanded));
             title.setAttribute('aria-label', title.disabled ? 'Чаты' :
                 (expanded ? 'Чаты, свернуть истории' : 'Чаты, раскрыть истории'));
-            for (let i = 3; i < track.children.length; ++i) track.children[i].inert = !expanded;
+            for (let i = 0; i < track.children.length; ++i) {
+                track.children[i].inert = !expanded && (!active() || i >= 3);
+            }
         };
         new MutationObserver(syncTitle).observe(column, {attributeFilter:['class']});
         new MutationObserver(syncTitle).observe(track, {childList:true});
@@ -100,6 +157,8 @@
         }
         const x = track.scrollLeft;
         track.replaceChildren(...groups.map(authorButton));
+        if (groups.length || refreshed) renderDesktopMini(groups.map(group => ({...group,
+            unread:group.items.some(item => item.id > group.read)})));
         if (ribbon.hidden) return;
         track.scrollLeft = x;
         layout();
@@ -113,6 +172,8 @@
         const group = groups[index];
         group.read = Math.max(group.read, id);
         paint(track.children[index], group);
+        if (!active()) desktop?.querySelectorAll('.desk-story-mini')[index]?.classList.toggle(
+            'is-unread', group.items.some(item => item.id > group.read));
     });
     track.addEventListener('click', event => {
         const button = event.target.closest('button');
@@ -155,37 +216,107 @@
             if (loading === request) loading = null;
         }
     }
-    // On desktop, don't sync stories until the user actually opens the strip.
-    let toggleId = 0;
-    if (desktop) desktop.onclick = async () => {
+    let toggleId = 0, settleTimer;
+    // Throttled WebKit windows can leave a transition at time zero. Only
+    // finish a stuck transition if it still belongs to this user action.
+    function settleDesktopRibbon(id, open) {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(() => {
+            if (id !== toggleId || active() || wanted() !== open || ribbon.hidden) return;
+            if (open ? ribbon.offsetHeight > 1 : ribbon.offsetHeight < 1) return;
+            for (const animation of ribbon.getAnimations?.({subtree:true}) || []) {
+                if (animation.transitionProperty) animation.finish();
+            }
+        }, 700);
+    }
+    function closeDesktopStories() {
+        if (!column.classList.contains('desk-stories-open')) return;
         const id = ++toggleId;
-        const open = column.classList.toggle('desk-stories-open');
-        desktop.setAttribute('aria-expanded', String(open));
-        if (!open) {
-            loading?.abort();
-            loading = null;
-            desktop.removeAttribute('aria-busy');
+        column.classList.remove('desk-stories-open', 'desk-stories-entering');
+        desktop?.setAttribute('aria-expanded', 'false');
+        desktop?.setAttribute('aria-label', 'Раскрыть истории');
+        desktop?.removeAttribute('aria-busy');
+        loading?.abort();
+        loading = null;
+        settleDesktopRibbon(id, false);
+    }
+
+    // Full story data is requested only after the user opens the desktop row.
+    if (desktop) desktop.onclick = async () => {
+        if (active()) return;
+        if (column.classList.contains('desk-stories-open')) {
+            closeDesktopStories();
             return;
         }
+        const id = ++toggleId;
+        // The feed may start hidden until its network response arrives. Keep
+        // the zero-size state for two frames after it becomes visible so the
+        // very first expansion animates as well as subsequent toggles.
+        column.classList.add('desk-stories-open', 'desk-stories-entering');
+        desktop.setAttribute('aria-expanded', 'true');
+        desktop.setAttribute('aria-label', 'Свернуть истории');
+        miniRequest?.abort();
+        miniRequest = null;
         desktop.setAttribute('aria-busy','true');
         await refresh();
         if (id !== toggleId) return;
         desktop.removeAttribute('aria-busy');
-        if (active() || !wanted() || !ribbon.hidden) return;
+        if (active() || !wanted()) return;
+        if (!ribbon.hidden) {
+            // Commit the closed layout before opening. Some backgrounded
+            // WebKit windows throttle animation frames, so also use a timer.
+            void ribbon.offsetHeight;
+            let finished = false;
+            const finish = () => {
+                if (finished) return;
+                finished = true;
+                if (id === toggleId && !active() && wanted())
+                    column.classList.remove('desk-stories-entering');
+            };
+            requestAnimationFrame(() => requestAnimationFrame(finish));
+            setTimeout(finish, 120);
+            settleDesktopRibbon(id, true);
+            return;
+        }
         desktop.setAttribute('aria-expanded','false');
-        column.classList.remove('desk-stories-open');
+        column.classList.remove('desk-stories-open', 'desk-stories-entering');
+        desktop.setAttribute('aria-label', 'Раскрыть истории');
         mobile.toast(Date.now() - refreshed < 60000 ? 'Свежих историй нет' : 'Не удалось загрузить истории');
     };
+    let lastListTop = list.scrollTop;
+    list.addEventListener('scroll', () => {
+        const next = list.scrollTop;
+        if (!active() && next > lastListTop) closeDesktopStories();
+        lastListTop = next;
+    }, {passive:true});
+    // A short list cannot scroll, but downward wheel intent still collapses
+    // the strip. Scrolling up must never open it.
+    list.addEventListener('wheel', event => {
+        if (!active() && event.deltaY > 0) closeDesktopStories();
+    }, {passive:true});
     column.addEventListener('synapse:archive-change', () => {
+        if (!active() && archived()) closeDesktopStories();
         loading?.abort();
         loading = null;
+        miniRequest?.abort();
+        miniRequest = null;
+        renderDesktopMini();
         refreshed = 0;
         render([]);
         refresh();
     });
     document.addEventListener('visibilitychange', refresh);
+    document.addEventListener('visibilitychange', prefetchDesktopAuthors);
     window.addEventListener('pageshow', refresh);
     matchMedia('(max-width:767.98px)').addEventListener('change', refresh);
+    matchMedia('(max-width:767.98px)').addEventListener('change', () => {
+        if (active()) closeDesktopStories();
+        else {
+            renderDesktopMini(groups.map(group => ({...group,
+                unread:group.items.some(item => item.id > group.read)})));
+            if (!groups.length) prefetchDesktopAuthors();
+        }
+    });
     setInterval(refresh, 4 * 60000);
     refresh();
 })();

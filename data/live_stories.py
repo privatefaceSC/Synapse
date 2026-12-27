@@ -1,10 +1,14 @@
 """Only active stories returned to the signed-in Telegram account."""
+import os
+import threading
 import time
 
 from flask import Response, jsonify, request, session
 from itsdangerous import BadData, URLSafeTimedSerializer
 
 from data import telegram_bridge as bridge
+
+_author_request_slot = threading.BoundedSemaphore(1)
 
 
 async def _feed(client, state, hidden):
@@ -64,6 +68,66 @@ async def _feed(client, state, hidden):
     return dict(groups=groups, next=result.state if result.has_more else None)
 
 
+async def _authors(client, hidden):
+    """Return only three active story authors, without resolving story media."""
+    from telethon import utils
+    from telethon.tl import functions, types
+
+    result = await client(functions.stories.GetAllStoriesRequest(
+        state=None, next=False, hidden=hidden))
+    if isinstance(result, types.stories.AllStoriesNotModified):
+        return []
+    entities = {utils.get_peer_id(x): x for x in result.users + result.chats}
+    now = time.time()
+    authors = []
+    for group in result.peer_stories:
+        peer = utils.get_peer_id(group.peer)
+        person = entities.get(peer)
+        if not person or getattr(person, 'deleted', False):
+            continue
+        max_read_id = group.max_read_id or 0
+        active = [story for story in group.stories
+                  if isinstance(story, (types.StoryItem, types.StoryItemSkipped))
+                  and story.expire_date and story.expire_date.timestamp() > now]
+        if not active:
+            continue
+        unread = sum(story.id > max_read_id for story in active)
+        authors.append(dict(peer=peer, name=utils.get_display_name(person) or 'Telegram',
+                            avatar=None, read=len(active) - unread, unread=unread))
+        if len(authors) >= 3:
+            break
+    return authors
+
+
+def _cached_author_avatars(owner, peers):
+    """Map peers to already saved contact photos; never download an avatar."""
+    if not peers:
+        return {}
+    from data import db_sessions
+    from data.contacts import Contact, MessengerHandle
+
+    db = db_sessions.create_session()
+    try:
+        rows = (db.query(MessengerHandle.tg_chat_id, Contact.id, Contact.avatar_path)
+                .join(Contact, Contact.id == MessengerHandle.contact_id)
+                .filter(MessengerHandle.user_id == owner,
+                        MessengerHandle.messenger_name == 'Telegram',
+                        MessengerHandle.tg_chat_id.in_(peers),
+                        Contact.user_id == owner,
+                        Contact.avatar_path.isnot(None))
+                .order_by(Contact.id).all())
+        result = {}
+        for peer, contact_id, path in rows:
+            if peer in result or not path or os.path.isabs(path):
+                continue
+            full = bridge._safe_media_file_path(path)
+            if full and os.path.isfile(full):
+                result[peer] = f'/contacts/{contact_id}/photo'
+        return result
+    finally:
+        db.close()
+
+
 async def _request(owner, action, *, state='', hidden=False, peer=None, story=None, heart=False):
     from telethon.tl import functions, types
 
@@ -72,6 +136,8 @@ async def _request(owner, action, *, state='', hidden=False, peer=None, story=No
         raise RuntimeError('disconnected')
     if action == 'feed':
         return await _feed(client, state, hidden)
+    if action == 'authors':
+        return await _authors(client, hidden)
     target = await client.get_input_entity(peer)
     if action == 'avatar':
         return await client.download_profile_photo(target, file=bytes, download_big=False), 'image/jpeg'
@@ -96,12 +162,39 @@ async def _request(owner, action, *, state='', hidden=False, peer=None, story=No
 
 
 def _call(owner, action, **args):
-    return bridge._call(_request(owner, action, **args), timeout=45)
+    return bridge._call(_request(owner, action, **args),
+                        timeout=8 if action == 'authors' else 45)
 
 
 def register(app):
     tokens = URLSafeTimedSerializer(app.secret_key, salt='telegram-active-story')
     private = {'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'}
+
+    @app.get('/telegram/stories/authors.json')
+    def live_story_authors():
+        owner = session.get('user_id')
+        if not owner:
+            return '', 401
+        if not bridge.connected_session(owner):
+            return '', 409
+        if not _author_request_slot.acquire(blocking=False):
+            return '', 429, {**private, 'Retry-After': '4'}
+        try:
+            authors = _call(owner, 'authors', hidden=request.args.get('hidden') == '1')
+            try:
+                avatars = _cached_author_avatars(owner, [row['peer'] for row in authors])
+            except Exception:
+                # The rail works even if the local photo cache is unavailable.
+                app.logger.warning('Could not inspect cached story avatars')
+                avatars = {}
+            for row in authors:
+                row['avatar'] = avatars.get(row['peer'])
+            return jsonify(groups=authors), 200, private
+        except Exception:
+            app.logger.exception('Could not load active story authors')
+            return '', 502
+        finally:
+            _author_request_slot.release()
 
     @app.get('/telegram/stories.json')
     def live_stories():

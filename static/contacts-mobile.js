@@ -601,6 +601,145 @@
             if (!peopleLoaded) $('#mob-directory').textContent = e.message;
         } finally { loadingPeople = false; }
     }
+    // On wide screens settings are a drawer over both panes, rather than a
+    // replacement for the chat list. Move the existing node only while open so
+    // the same controls and event handlers serve both layouts.
+    const settingsPanel = $('#mob-settings');
+    const settingsClose = $('#desk-settings-close');
+    const settingsTitle = $('#desk-settings-title');
+    const synapseProfile = $('#desk-synapse-profile');
+    const telegramProfile = $('#mob-telegram');
+    const menuButton = $('[data-contacts-menu-btn]');
+    const shell = $('#contacts-shell');
+    let desktopSettings = null;
+    function finishDesktopSettings(state, restoreFocus) {
+        if (desktopSettings !== state) return;
+        if (state.timer) clearTimeout(state.timer);
+        desktopSettings = null;
+        document.removeEventListener('keydown', settingsKeys, true);
+        state.backdrop.remove();
+        settingsPanel.classList.remove('desk-settings-panel', 'desk-settings-closing');
+        settingsPanel.removeAttribute('role');
+        settingsPanel.removeAttribute('aria-modal');
+        settingsPanel.removeAttribute('aria-labelledby');
+        if (state.tabIndex === null) settingsPanel.removeAttribute('tabindex');
+        else settingsPanel.setAttribute('tabindex', state.tabIndex);
+        settingsPanel.toggleAttribute('inert', state.panelInert);
+        settingsClose.hidden = settingsTitle.hidden = synapseProfile.hidden = true;
+        if (state.telegramPlaceholder) {
+            state.telegramPlaceholder.replaceWith(telegramProfile);
+            state.telegramBox.hidden = state.telegramBoxHidden;
+        }
+        state.placeholder.replaceWith(settingsPanel);
+        shell.inert = state.shellInert;
+        if (menuButton) {
+            menuButton.inert = state.menuInert;
+            menuButton.setAttribute('aria-expanded', 'false');
+        }
+        if (restoreFocus && state.focus?.isConnected && !state.focus.closest('[inert]')) {
+            state.focus.focus({preventScroll:true});
+        }
+    }
+    function closeDesktopSettings(restoreFocus = true, immediate = false) {
+        const state = desktopSettings;
+        if (!state) return;
+        if (immediate || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            finishDesktopSettings(state, restoreFocus);
+            return;
+        }
+        if (state.closing) return;
+        state.closing = true;
+        settingsPanel.classList.add('desk-settings-closing');
+        state.backdrop.classList.add('desk-settings-closing');
+        state.timer = setTimeout(() => finishDesktopSettings(state, restoreFocus), 180);
+    }
+    function settingsKeys(event) {
+        const state = desktopSettings;
+        if (!state) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+            closeDesktopSettings();
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const focusable = all('a[href],button:not([disabled]),select:not([disabled]),input:not([disabled]),[tabindex]:not([tabindex="-1"])', settingsPanel)
+            .filter(node => !node.hidden && node.getClientRects().length);
+        if (!focusable.length) { event.preventDefault(); settingsPanel.focus(); return; }
+        const index = focusable.indexOf(document.activeElement);
+        if (event.shiftKey && index <= 0) {
+            event.preventDefault(); focusable[focusable.length - 1].focus();
+        } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
+            event.preventDefault(); focusable[0].focus();
+        }
+    }
+    function openDesktopSettings(trigger) {
+        if (active() || desktopSettings || !settingsPanel || !shell) return;
+        const placeholder = document.createComment('desktop settings position');
+        settingsPanel.before(placeholder);
+        const backdrop = document.createElement('div');
+        backdrop.className = 'desk-settings-backdrop';
+        backdrop.setAttribute('aria-hidden', 'true');
+        const telegramBox = telegramProfile?.parentElement;
+        const telegramConnect = $('a[href="/telegram"]', settingsPanel);
+        let telegramPlaceholder = null;
+        if (telegramBox && telegramConnect) {
+            telegramPlaceholder = document.createComment('telegram profile position');
+            telegramProfile.before(telegramPlaceholder);
+        }
+        const state = desktopSettings = {
+            placeholder, backdrop, focus:trigger || document.activeElement,
+            shellInert:shell.inert, menuInert:!!menuButton?.inert,
+            panelInert:settingsPanel.hasAttribute('inert'), tabIndex:settingsPanel.getAttribute('tabindex'),
+            telegramPlaceholder, telegramBox, telegramBoxHidden:!!telegramBox?.hidden,
+            timer:0, closing:false,
+        };
+        if (telegramPlaceholder) { telegramConnect.before(telegramProfile); telegramBox.hidden = true; }
+        document.body.append(backdrop, settingsPanel);
+        settingsPanel.classList.add('desk-settings-panel');
+        settingsPanel.inert = false;
+        settingsPanel.setAttribute('role','dialog');
+        settingsPanel.setAttribute('aria-modal','true');
+        settingsPanel.setAttribute('aria-labelledby','desk-settings-title');
+        settingsPanel.tabIndex = -1;
+        settingsClose.hidden = settingsTitle.hidden = synapseProfile.hidden = false;
+        shell.inert = true;
+        if (menuButton) { menuButton.inert = true; menuButton.setAttribute('aria-expanded', 'true'); }
+        backdrop.addEventListener('click', () => closeDesktopSettings());
+        document.addEventListener('keydown', settingsKeys, true);
+        settingsClose.focus({preventScroll:true});
+    }
+    if (menuButton) menuButton.addEventListener('click', event => {
+        if (active()) return;
+        event.preventDefault(); event.stopImmediatePropagation();
+        openDesktopSettings(menuButton);
+    }, true);
+    tabs.addEventListener('click', event => {
+        const button = event.target.closest('button[data-section="settings"]');
+        if (active() || !button) return;
+        event.preventDefault(); event.stopImmediatePropagation();
+        openDesktopSettings(button);
+    }, true);
+    settingsClose?.addEventListener('click', () => closeDesktopSettings());
+    synapseProfile?.addEventListener('click', () => $('.mob-identity', settingsPanel)?.click());
+    settingsPanel?.addEventListener('click', event => {
+        // The existing profile layer is a separate dialog. Dismiss this drawer
+        // before opening it so its backdrop and focus handling remain correct.
+        if (desktopSettings && event.target.closest('.mob-identity,.mob-edit,#mob-telegram')) {
+            closeDesktopSettings(false, true);
+        }
+    }, true);
+    column.addEventListener('synapse:archive-change', () => closeDesktopSettings(false, true));
+    window.addEventListener('pagehide', () => closeDesktopSettings(false, true));
+    narrow.addEventListener('change', () => {
+        if (active() && desktopSettings) {
+            closeDesktopSettings(false, true);
+            section(sections.find(button => button.dataset.section === 'settings'));
+        } else if (!active() && column.dataset.section === 'settings') {
+            section(sections.find(button => button.dataset.section === 'chats'));
+            openDesktopSettings(menuButton);
+        }
+    });
     $('#mob-people input').oninput = drawPeople;
     $('#mob-directory').onclick = e => {
         const p = people.find(p => String(p.id) === e.target.closest('button')?.dataset.person);
@@ -617,14 +756,17 @@
         if (services.length === 1) return open(person.id, services[0]);
         sheet(services.map(name => [name, () => open(person.id, name)]), person.name);
     };
-    const notifications = $('[data-global-notifications-enabled]');
     function syncSettings() {
         const enabled = list.dataset.notificationsEnabled === '1';
         $('#mob-alerts').setAttribute('aria-pressed',String(enabled));
         $('#mob-theme small').textContent = document.documentElement.dataset.bsTheme === 'dark' ? 'Тёмная' : 'Светлая';
     }
-    $('#mob-alerts').onclick = () => notifications.click();
-    $('#mob-theme').onclick = () => $('[data-contacts-theme-toggle]').click();
+    $('#mob-theme').onclick = () => {
+        const root = document.documentElement;
+        const next = root.dataset.bsTheme === 'dark' ? 'light' : 'dark';
+        root.setAttribute('data-bs-theme', next);
+        try { localStorage.setItem('theme', next); } catch (_) {}
+    };
     new MutationObserver(syncSettings).observe(list, {attributeFilter:['data-notifications-enabled']});
     new MutationObserver(syncSettings).observe(document.documentElement, {attributeFilter:['data-bs-theme']});
     syncSettings();
