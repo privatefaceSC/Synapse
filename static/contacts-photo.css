@@ -29,10 +29,10 @@
     }
     /* The preview can have far fewer pixels than the original. Apply the
        height limit to the width, then let the intrinsic ratio set the height. */
-    #feed .bubble:not(.media-album-grid *) > .media-img:only-of-type[data-restore-url]:not([data-sent-src]) {
+    #feed .bubble:not(.media-album-grid *) > .media-img:only-of-type:is([data-restore-url],[data-full]):not([data-sent-src]) {
         width:max(144px, calc(var(--single-photo-height) * var(--photo-ratio, 4 / 3)));
         max-height:var(--single-photo-height);
-        aspect-ratio:auto var(--photo-ratio, 4 / 3);
+        aspect-ratio:var(--photo-ratio, auto 4 / 3);
     }
     :is(#feed,.mobile-focus) .bubble:not(.media-album-grid *):has(> .media-img:only-of-type)
         > :is(.text,.bubble-author,.fwd-header,.reply-quote,.reactions-row,.upload-state,.time-row) {

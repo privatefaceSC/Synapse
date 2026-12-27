@@ -65,10 +65,10 @@
     #feed > #messages-container {
         z-index:0; margin-top:calc(-1 * var(--chat-inset));
         padding:calc(var(--chat-inset) + 8px) 10px 10px; scroll-padding-top:var(--chat-inset);
-        scrollbar-width:none; overscroll-behavior:contain;
+        scrollbar-width:none; overscroll-behavior:contain; overflow-anchor:none;
     }
     /* The sticky origin already includes the scrollport's top padding. */
-    #messages-container .scroll-date-pill { top:8px }
+    #messages-container .scroll-date-pill { top:8px; height:23px; margin-bottom:-23px }
     /* Two masked backdrops keep the strongest blur at the top. Neither
        layer filters the controls or intercepts scrolling in the fade. */
     #feed:has(> #messages-container)::before,

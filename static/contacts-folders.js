@@ -4,7 +4,7 @@
     const mobile = window.mobileChats;
     const { $, all } = mobile;
     const list = $('#contact-list'), rail = $('#chat-folder-bar'), column = $('#col-list');
-    if (!list || list.dataset.archiveMode === '1') return;
+    if (!list) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const timing = {duration:245, easing:'cubic-bezier(.2,.7,.25,1)'};
     let outgoing, incoming;
@@ -89,7 +89,7 @@
     let swipe;
     list.addEventListener('touchstart', e => {
         swipe = null;
-        if (!mobile.active() || rail.hidden || e.touches.length !== 1 ||
+        if (!mobile.active() || list.dataset.archiveMode === '1' || rail.hidden || e.touches.length !== 1 ||
             column.matches('.mob-searching,.mob-editing,.mob-pulling') ||
             e.target.closest('button,input,[role=button],.creator-suggestions')) return;
         const {clientX:x, clientY:y} = e.touches[0];

@@ -65,11 +65,11 @@
     #col-list .archive-head { padding:10px 12px; margin:0; background:var(--card); min-height:64px }
     #col-list .archive-back { padding:0 }
     #col-list .archive-back svg { width:23px; height:23px }
-    #col-list .archive-head > div { flex:1; text-align:center; padding-right:54px }
+    #col-list .archive-head:not([hidden]) > div { flex:1; text-align:center; padding-right:54px }
     #col-list .archive-title { font-size:17px; color:var(--ink) }
     #col-list .archive-sub { color:var(--dim) }
-    #col-list .archive-head ~ .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
-    #col-list .archive-head ~ .contact-search input { background:var(--inset); color:var(--ink); padding-right:12px; border:none; height:43px; font-size:16px }
+    #col-list .archive-head:not([hidden]) ~ .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
+    #col-list .archive-head:not([hidden]) ~ .contact-search input { background:var(--inset); color:var(--ink); padding-right:12px; border:none; height:43px; font-size:16px }
     body .mob-blue { background:linear-gradient(145deg,#56aeff,#2576ff); color:white }
     #mob-title { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; font-size:17px; font-weight:600; gap:7px }
     .mob-identity .avatar,.mob-person .avatar,.mob-member .avatar {
@@ -88,8 +88,7 @@
     }
     #messenger-folders {
         width:calc(100% - var(--list-gutter) - 12px); margin:0 12px 4px var(--list-gutter); padding:3px; gap:1px; border-radius:32px;
-        background:linear-gradient(#323235,#404042); box-shadow:var(--edge),0 0 0 32px var(--card);
-        clip-path:inset(0 -12px -4px calc(-1 * var(--list-gutter)));
+        background:linear-gradient(#323235,#404042); box-shadow:var(--edge);
         --selected:#212124;
     }
     [data-bs-theme=light] #messenger-folders { background:#e8e8ed; --selected:#fff }
@@ -128,8 +127,15 @@
     #chat-folder-bar .cf-btn[data-chat-folder] > :not(.cf-label),#chat-folder-bar .cf-divider,
     #col-list:not(.mob-editing) #chat-folder-bar .manage { display:none }
     #col-list .mob-folder-copy { position:absolute; left:0; right:0; overflow:hidden; pointer-events:none }
-    #col-list .chat-list-stage { flex-direction:column; gap:0 }
-    #col-list .contact-list { margin:0; padding:0 0 calc(92px + var(--safe)); border-radius:0; border:none; box-shadow:none; background:var(--paper); scrollbar-width:none; overscroll-behavior:contain; touch-action:pan-y pinch-zoom }
+    #col-list .chat-list-stage { position:relative; flex-direction:column; gap:0 }
+    /* A clipped spread shadow on the scrolling rail bleeds onto the archive
+       in iOS. Paint the exact rail strip behind the buttons instead. */
+    #col-list:not(.mob-fold-search,.mob-searching) #mob-head:not([hidden]) ~ .chat-list-stage::before {
+        content:""; position:absolute; inset:auto 0 100%; height:47px;
+        background:var(--card); pointer-events:none; z-index:1;
+    }
+    #col-list:has(#mob-player) #mob-head:not([hidden]) ~ .chat-list-stage::before { height:92px }
+    #col-list .contact-list { margin:0; padding:0 0 calc(92px + var(--safe)); border-radius:0; border:none; box-shadow:none; background:var(--paper); scrollbar-width:none; overscroll-behavior:none; touch-action:pan-y pinch-zoom }
     #col-list .contact-list .contact-row-wrap { margin:0; border-radius:0; background:transparent; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; touch-action:pan-y }
     #col-list .contact-list .contact-row-wrap.pinned { background:var(--card) }
     #col-list .contact-list .contact-row-wrap .contact-row {

@@ -32,7 +32,7 @@ if ! git diff --quiet HEAD FETCH_HEAD -- requirements.txt; then
   requirements_file="$(mktemp "$HOME/admin/tmp/synapse-requirements.XXXXXX")"
   trap 'rm -f "$requirements_file"' EXIT
   git show FETCH_HEAD:requirements.txt > "$requirements_file"
-  .venv/bin/python -m pip install --disable-pip-version-check --no-input \
+  .venv/bin/python -m pip install --disable-pip-version-check --no-input --no-cache-dir \
     -r "$requirements_file"
   echo 'Server dependencies updated'
 fi
@@ -40,3 +40,12 @@ fi
 git merge --ff-only FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$expected_sha"
 echo "Checked out $expected_sha"
+
+# Old deploys cached downloaded distributions in addition to the installed
+# packages. Only clear pip's own cache in this site's account.
+pip_cache="$HOME/.cache/pip"
+if [[ -x .venv/bin/python && -d "$pip_cache" &&
+      "$(realpath "$pip_cache")" == "$HOME/.cache/pip" ]]; then
+  .venv/bin/python -m pip --cache-dir "$pip_cache" cache purge >/dev/null 2>&1 ||
+    echo "Skipped pip cache cleanup"
+fi

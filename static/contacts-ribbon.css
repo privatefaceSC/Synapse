@@ -14,7 +14,7 @@
         background:var(--card);
     }
     #col-list:is(.mob-editing,.mob-searching) #mob-stories { display:none }
-    #col-list .archive-head ~ #mob-stories { --open:1 }
+    #col-list .archive-head:not([hidden]) ~ #mob-stories { --open:1 }
     /* The viewport extends over the header. Only an author's button owns taps
        there, so Edit, Chats and Compose remain available throughout a pull. */
     .mob-story-track {
@@ -28,7 +28,7 @@
     }
     .mob-story-track::-webkit-scrollbar { display:none }
     #col-list.mob-expanded .mob-story-track,
-    #col-list .archive-head ~ #mob-stories .mob-story-track { overflow-x:auto }
+    #col-list .archive-head:not([hidden]) ~ #mob-stories .mob-story-track { overflow-x:auto }
     #mob-stories button {
         position:relative;
         flex:0 0 76px;
@@ -44,7 +44,7 @@
         -webkit-touch-callout:none;
     }
     #mob-stories button:nth-child(n+4) { opacity:var(--open) }
-    #col-list:not(.mob-expanded) #mob-head ~ #mob-stories button:nth-child(n+4) { pointer-events:none }
+    #col-list:not(.mob-expanded) #mob-head:not([hidden]) ~ #mob-stories button:nth-child(n+4) { pointer-events:none }
     #mob-stories .story-ring {
         display:block;
         border-radius:50%;

@@ -29,6 +29,8 @@ import threading
 import time
 import uuid
 
+from data import storage_budget
+
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +110,7 @@ _DEFAULT_MEDIA_MAX_MB = 20
 _DEFAULT_MEDIA_STORE_MAX_MB = 450
 _DEFAULT_MEDIA_CACHE_TARGET_MB = 350
 _DEFAULT_MEDIA_CLEANUP_INTERVAL_SECONDS = 30 * 60
-_MEDIA_TRIM_POLICY_VERSION = 4
+_MEDIA_TRIM_POLICY_VERSION = 5
 _DEFAULT_CATCHUP_IMAGE_MAX_MB = 8
 _CATCHUP_MEDIA_MAX_AGE_SECONDS = 15 * 60
 _MEDIA_EVICTION_GRACE_SECONDS = 15 * 60
@@ -129,6 +131,9 @@ _media_reserved_bytes = 0
 _media_trim_lock = threading.Lock()
 _media_trimmed_at = 0.0
 _media_cleanup_thread = None
+_media_cleanup_guard = threading.Lock()
+_media_pressure_at = 0.0
+ALBUM_STAGE_MAX_AGE_SECONDS = 6 * 60 * 60
 # Результат проверки «является ли megagroup группой комментариев канала».
 # Отрицательный ответ кэшируем ненадолго: связь группы с каналом может
 # появиться позже, но делать GetFullChannel на каждое входящее слишком дорого.
@@ -422,7 +427,7 @@ def _media_store_max_bytes():
         mb = int(raw)
     except ValueError:
         mb = _DEFAULT_MEDIA_STORE_MAX_MB
-    return max(0, mb) * 1024 * 1024
+    return storage_budget.media_limit(max(0, mb) * 1024 * 1024)
 
 
 def _media_cache_target_bytes():
@@ -441,7 +446,7 @@ def _media_cache_target_bytes():
     hard_limit = _media_store_max_bytes()
     if hard_limit > 0:
         target = min(target, hard_limit)
-    return target
+    return storage_budget.cache_target(target, hard_limit)
 
 
 def _media_cleanup_interval_seconds():
@@ -451,7 +456,7 @@ def _media_cleanup_interval_seconds():
             str(_DEFAULT_MEDIA_CLEANUP_INTERVAL_SECONDS // 60)))
     except ValueError:
         minutes = 30
-    return max(5, minutes) * 60
+    return max(5, min(minutes, 10) if storage_budget.account_quota() else minutes) * 60
 
 
 def _media_store_snapshot():
@@ -507,7 +512,7 @@ def _scan_media_store():
 def _media_store_usage_bytes(force=False):
     """Размер media/ с коротким кэшем; вызывается только перед загрузкой."""
     now = time.monotonic()
-    if not force and now - _media_usage_cache[0] < 30:
+    if not force and _media_usage_cache[0] and now - _media_usage_cache[0] < 120:
         return _media_usage_cache[1]
     return _scan_media_store()[0]
 
@@ -521,8 +526,14 @@ def _note_media_usage_delta(size):
     """Обновляет уже посчитанный кэш без повторного обхода всего media/."""
     _media_usage_cache[2] += 1
     if _media_usage_cache[0]:
-        _media_usage_cache[1] += max(0, int(size or 0))
-        _media_usage_cache[0] = time.monotonic()
+        _media_usage_cache[1] = max(0, _media_usage_cache[1] + int(size or 0))
+
+
+def discard_cached_preview(path, size):
+    """Keep the removal and its delta on the same side of any usage scan."""
+    with _media_usage_lock:
+        os.remove(path)
+        _note_media_usage_delta(-size)
 
 
 def _encrypted_size_estimate(raw_size):
@@ -569,6 +580,7 @@ class _MediaReservation:
     size: int
     replacing_size: int = 0
     active: bool = True
+    snapshot_at: float = 0.0
 
 
 def _safe_media_file_path(stored_path):
@@ -594,6 +606,19 @@ def _media_eviction_hysteresis(limit):
         max(8 * 1024 * 1024,
             min(32 * 1024 * 1024, int(max(0, limit) * 0.02))),
     )
+
+
+def _remove_cold_file(path, used, size):
+    """Skip files touched or replaced since the snapshot was taken."""
+    try:
+        current = os.stat(path, follow_symlinks=False)
+        if (not stat.S_ISREG(current.st_mode) or current.st_size != size
+                or max(current.st_atime, current.st_mtime) > used):
+            return False
+        os.remove(path)
+        return True
+    except OSError:
+        return False
 
 
 def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
@@ -630,7 +655,7 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
         # Один запрос вместо четырёх запросов на каждую пачку путей:
         # на сетевой SQLite прежний обход мог держать read-lock минуты.
         rows = (
-            db.query(Attachment.stored_path)
+            db.query(Attachment.stored_path, Attachment.user_id)
             .join(Messages, Messages.id == Attachment.message_id)
             .join(MessengerHandle,
                   MessengerHandle.id == Messages.handle_id)
@@ -641,9 +666,14 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
                 Messages.messenger_name == "Telegram",
                 MessengerHandle.messenger_name == "Telegram",
                 MessengerHandle.tg_chat_id.isnot(None),
-                Messages.tg_message_id.isnot(None),
+                Messages.tg_message_id > 0,
+                # Locally uploaded originals can differ from Telegram's
+                # compressed copies. They belong to the sender.
+                or_(Messages.outgoing.isnot(True),
+                    Messages.notification_dedup_key.is_(None)),
                 Messages.tg_ttl_seconds.is_(None),
                 Messages.deleted_at.is_(None),
+                Messages.pinned_at.is_(None),
                 or_(Messages.delivery_status.is_(None),
                     Messages.delivery_status == "sent"),
                 ~exists().where(
@@ -662,7 +692,8 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
         db.close()
 
     candidates = []
-    for (stored_path,) in rows:
+    connected = {}
+    for stored_path, owner in rows:
         file_meta = existing_files.get(stored_path)
         if file_meta is None:
             continue
@@ -671,17 +702,17 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
         # открытый файл остаётся горячим, даже если был скачан давно.
         if last_access > cutoff:
             continue
+        if owner not in connected:
+            connected[owner] = connected_session(owner)
+        if not connected[owner]:
+            continue
         candidates.append((last_access, full_path, expected_size))
 
     candidates.sort(key=lambda item: item[0])
     freed = 0
     removed = 0
-    for _mtime, full_path, expected_size in candidates:
-        try:
-            # lstat/stat выше и remove здесь могут состязаться с
-            # ручной чисткой; на такой гонке просто идём дальше.
-            os.remove(full_path)
-        except OSError:
+    for used, full_path, expected_size in candidates:
+        if not _remove_cold_file(full_path, used, expected_size):
             continue
         freed += max(0, int(expected_size or 0))
         removed += 1
@@ -723,8 +754,8 @@ def _evict_unreferenced_media(bytes_needed, existing_files=None):
         for column in (Attachment.stored_path, DirectAttachment.stored_path,
                        SavedSticker.stored_path, Contact.avatar_path,
                        Messages.author_avatar_path):
-            referenced.update(path for (path,) in db.query(column).all()
-                              if path)
+            referenced.update(path for (path,) in db.query(column).filter(
+                column.isnot(None)).distinct() if path)
     finally:
         db.rollback()
         db.close()
@@ -747,10 +778,8 @@ def _evict_unreferenced_media(bytes_needed, existing_files=None):
 
     candidates.sort(key=lambda item: item[0])
     freed = removed = 0
-    for _last_access, full_path, expected_size in candidates:
-        try:
-            os.remove(full_path)
-        except OSError:
+    for used, full_path, expected_size in candidates:
+        if not _remove_cold_file(full_path, used, expected_size):
             continue
         freed += max(0, int(expected_size or 0))
         removed += 1
@@ -848,10 +877,42 @@ def _evict_old_media(bytes_needed, existing_files=None):
     return freed
 
 
+def _expire_uploads_and_previews(existing_files, bytes_needed):
+    """Only expired, uncommitted album parts and disposable Telegram previews."""
+    now = time.time()
+    expired, previews = [], []
+    for path, (used, full, size) in existing_files.items():
+        if (used < now - ALBUM_STAGE_MAX_AGE_SECONDS
+                and re.fullmatch(r'\d+/upload_staging/[a-f0-9]{32}\.enc', path)):
+            expired.append((used, full, size))
+        elif (used < now - _MEDIA_EVICTION_GRACE_SECONDS
+              and re.fullmatch(r'\d+/tg_previews/(?:display-)?[0-9-]+\.enc', path)):
+            previews.append((used, full, size))
+    freed = 0
+    for used, full, size in expired:
+        if _remove_cold_file(full, used, size):
+            freed += size
+    for used, full, size in sorted(previews):
+        if freed >= bytes_needed and used > now - 7 * 86400:
+            break
+        if _remove_cold_file(full, used, size):
+            freed += size
+    if freed:
+        _invalidate_media_usage_cache()
+    return freed
+
+
+def _reclaim_cache(requested, files):
+    freed = _expire_uploads_and_previews(files, requested)
+    if freed < requested:
+        freed += _evict_reloadable_telegram_media(requested - freed, files)
+    if freed < requested:
+        freed += _evict_unreferenced_media(requested - freed, files)
+    return freed
+
+
 def trim_media_cache(force=False):
-    """Освободить место: Telegram-кэш, бесхозные файлы и, при лимите,
-    старые фото/видео. Ссылки на существующие сообщения сохраняются.
-    """
+    """Не удаляем единственные копии вложений, даже при нехватке места."""
     global _media_trimmed_at
     target = _media_cache_target_bytes()
     if target <= 0:
@@ -870,33 +931,20 @@ def trim_media_cache(force=False):
             # заставлять каждый uWSGI worker повторять тот же сетевой обход.
             if _shared_media_trim_is_recent(interval):
                 _media_trimmed_at = now
+                storage_budget.refresh(_media_root())
                 return {"checked": False, "before": 0,
                         "after": 0, "freed": 0}
             # Бронируем интервал до дорогого os.walk: два запроса в одном
             # процессе не запустят два обхода.
             _media_trimmed_at = now
             try:
+                storage_budget.refresh(_media_root())
+                target = _media_cache_target_bytes()
                 with _media_eviction_lock:
                     before, existing_files = _scan_media_store()
-                    if before <= target:
-                        _mark_shared_media_trim()
-                        logger.info(
-                            "Automatic media cache trim checked: "
-                            "%s bytes (target %s), nothing to remove",
-                            before, target)
-                        return {"checked": True, "before": before,
-                                "after": before, "freed": 0}
-                    requested = (before - target
-                                 + _media_eviction_hysteresis(target))
-                    freed = _evict_reloadable_telegram_media(
-                        requested, existing_files=existing_files)
-                    if freed < requested:
-                        freed += _evict_unreferenced_media(
-                            requested - freed, existing_files=existing_files)
-                    if (freed < requested
-                            and before > _media_store_max_bytes()):
-                        freed += _evict_old_media(
-                            requested - freed, existing_files=existing_files)
+                    requested = (before - target + _media_eviction_hysteresis(target)
+                                 if before > target else 0)
+                    freed = _reclaim_cache(requested, existing_files)
                     after = max(0, before - freed)
                 _mark_shared_media_trim()
             except Exception:
@@ -919,7 +967,7 @@ async def _trim_media_cache_async(force=False):
 
 def _trim_media_cache_after_startup():
     """Чистить после прогрева, не конкурируя со стартом сайта и SQLite."""
-    for attempt, delay in enumerate((30, 30, 60), start=1):
+    for attempt, delay in enumerate((5, 30, 60), start=1):
         if delay:
             time.sleep(delay)
         try:
@@ -933,26 +981,28 @@ def _trim_media_cache_after_startup():
 
 
 def _schedule_media_cache_trim(force=False):
-    """Запустить одну короткоживущую чистку независимо от Telegram-loop."""
+    """Планировщик работает и без активного подключения к Telegram."""
     global _media_cleanup_thread
-    if (_media_cleanup_thread is not None
-            and _media_cleanup_thread.is_alive()):
-        return _media_cleanup_thread
 
     def run_cleanup():
-        try:
+        if force:
+            _trim_media_cache_after_startup()
+        while True:
             if force:
-                _trim_media_cache_after_startup()
-            else:
+                time.sleep(_media_cleanup_interval_seconds())
+            try:
                 trim_media_cache(force=False)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("Automatic Telegram media cache trim failed: %s",
-                           exc)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Automatic media cache trim failed: %s", type(exc).__name__)
+            if not force:
+                return
 
-    _media_cleanup_thread = threading.Thread(
-        target=run_cleanup, name="media-cache-trim", daemon=True)
-    _media_cleanup_thread.start()
-    return _media_cleanup_thread
+    with _media_cleanup_guard:
+        if not (_media_cleanup_thread and _media_cleanup_thread.is_alive()):
+            _media_cleanup_thread = threading.Thread(
+                target=run_cleanup, name="media-cache-trim", daemon=True)
+            _media_cleanup_thread.start()
+        return _media_cleanup_thread
 
 
 def schedule_media_cache_trim():
@@ -963,45 +1013,42 @@ def schedule_media_cache_trim():
 def reserve_media_write(size, replacing_size=0):
     """Атомарно резервирует место для любого writer в этом процессе.
 
-    Если лимит достигнут, сначала вытесняем восстановимый Telegram-кэш,
-    затем бесхозные и старые файлы. Локи берём в порядке eviction -> reservation,
+    Если лимит достигнут, вытесняем только кэш и бесхозные файлы.
+    Локи берём в порядке eviction -> reservation,
     чтобы параллельные upload-запросы не зависли.
     """
-    global _media_reserved_bytes
+    global _media_reserved_bytes, _media_pressure_at
     size = max(0, int(size or 0))
     replacing_size = max(0, int(replacing_size or 0))
     limit = _media_store_max_bytes()
     growth = max(0, size - replacing_size)
+    def reserve():
+        global _media_reserved_bytes
+        _media_reserved_bytes += growth
+        return _MediaReservation(size=size, replacing_size=replacing_size,
+                                 snapshot_at=_media_usage_cache[0])
+
     with _media_reservation_lock:
         if (limit <= 0 or _media_store_usage_bytes()
                 + _media_reserved_bytes + growth <= limit):
-            _media_reserved_bytes += growth
-            return _MediaReservation(size=size,
-                                     replacing_size=replacing_size)
+            return reserve()
 
     # Не держим reservation-lock, пока SQLite и os.remove ищут
     # кандидатов. Один eviction за раз не даёт двум upload-ам
     # удалить одни и те же файлы.
     if limit > 0 and growth <= limit:
         with _media_eviction_lock:
+            if _media_pressure_at and time.monotonic() - _media_pressure_at < 15:
+                raise MediaStoreFullError('Недостаточно места для этого файла')
             before, existing_files = _scan_media_store()
             with _media_reservation_lock:
                 projected = before + _media_reserved_bytes + growth
                 if projected <= limit:
-                    _media_reserved_bytes += growth
-                    return _MediaReservation(
-                        size=size, replacing_size=replacing_size)
+                    return reserve()
                 needed = projected - limit
             try:
                 requested = needed + _media_eviction_hysteresis(limit)
-                freed = _evict_reloadable_telegram_media(
-                    requested, existing_files=existing_files)
-                if freed < requested:
-                    freed += _evict_unreferenced_media(
-                        requested - freed, existing_files=existing_files)
-                if freed < requested:
-                    freed += _evict_old_media(
-                        requested - freed, existing_files=existing_files)
+                freed = _reclaim_cache(requested, existing_files)
             except Exception:  # noqa: BLE001
                 # Ошибка БД/обхода кэша не должна ронять upload.
                 # Ниже повторная проверка либо разрешит запись,
@@ -1011,9 +1058,9 @@ def reserve_media_write(size, replacing_size=0):
             after = max(0, before - freed)
             with _media_reservation_lock:
                 if after + _media_reserved_bytes + growth <= limit:
-                    _media_reserved_bytes += growth
-                    return _MediaReservation(
-                        size=size, replacing_size=replacing_size)
+                    return reserve()
+                if not freed:
+                    _media_pressure_at = time.monotonic()
 
     limit_mb = round(limit / 1024 / 1024)
     raise MediaStoreFullError(
@@ -1028,11 +1075,13 @@ def finish_media_write(reservation, committed):
     growth = max(0, reservation.size - reservation.replacing_size)
     with _media_reservation_lock:
         if committed:
-            # Между reserve и finish другой writer мог пересчитать os.walk
-            # уже вместе с новым файлом. Прибавление delta тогда посчитает
-            # его дважды и ложно объявит хранилище заполненным. Инвалидация
-            # дешевле и безопаснее; следующий reserve получит точный размер.
-            _invalidate_media_usage_cache()
+            # A concurrent scan may already include this file. Only apply the
+            # delta to the snapshot against which this write was reserved.
+            with _media_usage_lock:
+                if reservation.snapshot_at and reservation.snapshot_at == _media_usage_cache[0]:
+                    _note_media_usage_delta(reservation.size - reservation.replacing_size)
+                else:
+                    _invalidate_media_usage_cache()
         _media_reserved_bytes = max(0, _media_reserved_bytes - growth)
         reservation.active = False
 

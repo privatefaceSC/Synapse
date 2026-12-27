@@ -1,4 +1,10 @@
 @media (max-width:767.98px) {
+    #col-list .archive-head[hidden] { display:none }
+    #col-list #contact-list [data-list-loading] { display:block; margin:0 auto; color:var(--dim); background:none; border:none }
+    #col-list .archive-head:not([hidden]) ~ .contact-search #mob-search-panel { display:contents }
+    #col-list .archive-head:not([hidden]) ~ .contact-search #mob-search-chats { display:none }
+    #col-list .archive-head:not([hidden]) ~ .contact-search #mob-search-panel::after { content:none }
+    #col-list .archive-head:not([hidden]) ~ .contact-search #search-results::before { content:none }
     #mob-archive {
         display:flex; flex:none; align-items:center; gap:10px;
         position:relative; z-index:2;
@@ -32,49 +38,50 @@
         background:var(--muted-badge); color:black; min-width:21px; line-height:21px;
         border-radius:15px; text-align:center; font-size:13px; font-weight:500; padding:0 6px; margin-top:20px;
     }
-    #col-list .archive-head ~ #messenger-folders,
-    #col-list .archive-head ~ .chat-list-stage #chat-folder-bar { display:none }
-    #col-list .archive-head ~ .chat-list-stage #contact-list { padding-bottom:var(--safe) }
-    #col-list .archive-head ~ .contact-search { height:54px; margin:0 }
-    #col-list .archive-head ~ .contact-search input {
+    #col-list .archive-head:not([hidden]) ~ #messenger-folders,
+    #col-list .archive-head:not([hidden]) ~ .chat-list-stage #chat-folder-bar { display:none }
+    #col-list .archive-head:not([hidden]) ~ .chat-list-stage #contact-list { padding-bottom:var(--safe) }
+    #col-list .archive-head:not([hidden]) ~ .contact-search { height:54px; margin:0 }
+    #col-list .archive-head:not([hidden]) ~ .contact-search input {
         background:color-mix(in srgb,var(--ink) 9%,var(--card));
         height:44px; padding:0 38px; text-align:center; box-shadow:none;
     }
-    #col-list .archive-head ~ .contact-search .search-icon {
+    #col-list .archive-head:not([hidden]) ~ .contact-search .search-icon {
         top:24px; left:calc(50% - 46px); color:var(--dim); opacity:1;
     }
-    #col-list .archive-head ~ .contact-search input::placeholder { color:var(--dim); opacity:1 }
-    #col-list.mob-searching .archive-head > div,
-    #col-list.mob-searching .archive-head ~ .contact-search .search-icon { display:none }
-    #col-list.mob-searching .archive-head ~ .contact-search { margin:-56px 0 2px 56px }
-    #col-list.mob-searching .archive-head ~ .contact-search input {
+    #col-list .archive-head:not([hidden]) ~ .contact-search input::placeholder { color:var(--dim); opacity:1 }
+    #col-list.mob-searching .archive-head:not([hidden]) > div,
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search .search-icon { display:none }
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search { margin:-56px 0 2px 56px }
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search input {
         text-align:left; padding-left:104px; padding-right:42px;
     }
-    #col-list .archive-head ~ .contact-search input::-webkit-search-cancel-button { display:none }
-    #col-list.mob-searching .archive-scope {
+    #col-list .archive-head:not([hidden]) ~ .contact-search input::-webkit-search-cancel-button { display:none }
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search .archive-scope {
         position:absolute; display:flex; align-items:center; gap:4px;
         left:20px; top:9px; height:30px; border-radius:18px; padding:0 9px;
         background:var(--blue); color:white; font-size:14px; pointer-events:none;
     }
     #col-list .archive-scope svg { width:16px; height:16px }
-    #col-list.mob-searching #archive-search-close {
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search #archive-search-close {
         position:absolute; display:grid; place-items:center; right:12px; top:2px;
         height:44px; width:44px; color:var(--dim);
     }
     #archive-search-close svg { height:21px; width:21px }
-    #col-list.mob-searching .archive-head ~ .contact-search #search-results {
+    #col-list.mob-searching .archive-head:not([hidden]) ~ .contact-search #search-results {
+        position:absolute; overflow:auto;
         top:calc(100% + 2px); left:-56px; right:0; background:var(--paper);
         border:none; border-radius:0; box-shadow:none;
         height:calc(var(--archive-height,100dvh) - 64px - env(safe-area-inset-top,0px)); max-height:none;
         overscroll-behavior:contain; padding-bottom:var(--safe);
     }
-    #col-list .archive-head ~ .contact-search .search-result {
+    #col-list .archive-head:not([hidden]) ~ .contact-search .search-result {
         width:100%; text-align:left; background:none; padding:14px 16px;
         border:none; border-bottom:.5px solid var(--rule);
     }
-    #col-list .archive-head ~ .contact-search .sr-name { font-size:16px; color:var(--ink); overflow-wrap:anywhere }
-    #col-list .archive-head ~ .contact-search button.search-result .sr-name { display:block }
-    #col-list .archive-head ~ .contact-search .sr-snippet { font-size:15px; color:var(--dim) }
+    #col-list .archive-head:not([hidden]) ~ .contact-search .sr-name { font-size:16px; color:var(--ink); overflow-wrap:anywhere }
+    #col-list .archive-head:not([hidden]) ~ .contact-search button.search-result .sr-name { display:block }
+    #col-list .archive-head:not([hidden]) ~ .contact-search .sr-snippet { font-size:15px; color:var(--dim) }
     #col-list .archive-divider {
         background:var(--card); padding:7px 16px; color:var(--dim); font-size:14px; font-weight:600;
     }

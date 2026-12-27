@@ -22,7 +22,7 @@
     matchMedia('(max-width:767.98px)').addEventListener('change', resize);
 
     function fitPanel() {
-        if (!column.classList.contains('mob-searching')) return;
+        if (list.dataset.archiveMode === '1' || !column.classList.contains('mob-searching')) return;
         const top = Math.max(viewport?.offsetTop || 0, column.getBoundingClientRect().top);
         const bottom = viewport ? viewport.offsetTop + viewport.height : innerHeight;
         panel.style.height = Math.max(0, bottom - top - 62) + 'px';
@@ -32,7 +32,7 @@
     viewport?.addEventListener('scroll', fitPanel);
 
     function render() {
-        if (!column.classList.contains('mob-searching')) return;
+        if (list.dataset.archiveMode === '1' || !column.classList.contains('mob-searching')) return;
         panel.scrollTop = 0;
         chats.replaceChildren();
         if ($('#new-synapse-chat.active')) return;
@@ -54,7 +54,7 @@
         else if (!q) chats.innerHTML = '<div>Нет недавних диалогов</div>';
     }
     input.addEventListener('focus', () => {
-        if (!active() || column.matches('.mob-editing,.mob-searching')) return;
+        if (!active() || list.dataset.archiveMode === '1' || column.matches('.mob-editing,.mob-searching')) return;
         bar.style.setProperty('--search-rise', (bar.offsetTop - 8) + 'px');
         column.classList.add('mob-searching');
         fitPanel();

@@ -6,9 +6,9 @@
     const title = $('#mob-title');
     const ribbon = $('#mob-stories');
     const track = $('.mob-story-track', ribbon);
-    const archived = !!$('.archive-head', column);
+    const archived = () => $('#contact-list').dataset.archiveMode === '1';
     const reads = new Map();
-    let groups = [], expiresAt = 0, expiryTimer, refreshed = 0, loading = false;
+    let groups = [], expiresAt = 0, expiryTimer, refreshed = 0, loading = null;
 
     // Measure the fully spread row only when its geometry changes. While the
     // finger moves, the same buttons follow the shared CSS progress value.
@@ -31,7 +31,7 @@
     if (title) {
         title.onclick = () => reveal(Number(!column.classList.contains('mob-expanded')));
         const syncTitle = () => {
-            const expanded = column.classList.contains('mob-expanded');
+            const expanded = archived() || column.classList.contains('mob-expanded');
             title.setAttribute('aria-expanded', String(expanded));
             title.setAttribute('aria-label', title.disabled ? 'Чаты' :
                 (expanded ? 'Чаты, свернуть истории' : 'Чаты, раскрыть истории'));
@@ -124,7 +124,8 @@
             render(Date.now() - refreshed > 55 * 60000 ? [] : groups);
         }
         if (Date.now() - refreshed < 60000) return;
-        loading = true;
+        const request = loading = new AbortController();
+        const timeout = setTimeout(() => request.abort(),15000);
         const pages = new Set();
         const authors = new Map();
         let state = '';
@@ -132,9 +133,10 @@
             do {
                 pages.add(state);
                 const params = new URLSearchParams();
-                if (archived) params.set('hidden', '1');
+                if (archived()) params.set('hidden', '1');
                 if (state) params.set('state', state);
-                const page = await api('/telegram/stories.json' + (params.toString() ? '?' + params : ''));
+                const page = await api('/telegram/stories.json' + (params.toString() ? '?' + params : ''),null,request.signal);
+                if (loading !== request) return;
                 for (const group of page.groups) authors.set(group.peer, group);
                 state = page.next;
             } while (state && !pages.has(state) && active() && !document.hidden);
@@ -145,9 +147,17 @@
             // A disconnected account has no feed. Keep a recent successful
             // result through transient network failures, up to token expiry.
         } finally {
-            loading = false;
+            clearTimeout(timeout);
+            if (loading === request) loading = null;
         }
     }
+    column.addEventListener('synapse:archive-change', () => {
+        loading?.abort();
+        loading = null;
+        refreshed = 0;
+        render([]);
+        refresh();
+    });
     document.addEventListener('visibilitychange', refresh);
     window.addEventListener('pageshow', refresh);
     matchMedia('(max-width:767.98px)').addEventListener('change', refresh);

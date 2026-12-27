@@ -1,3 +1,4 @@
+import errno
 import logging
 import mimetypes
 import os
@@ -22,6 +23,7 @@ from werkzeug.exceptions import BadRequest, RequestEntityTooLarge
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from data import db_sessions, forum
+from data.telegram_bridge import ALBUM_STAGE_MAX_AGE_SECONDS as _ALBUM_UPLOAD_STAGE_MAX_AGE_SECONDS
 from data.users import Messages, User
 
 
@@ -1672,12 +1674,12 @@ def create_app(db_path: str | None = None) -> Flask:
 
     from data import telegram_bridge
 
-    # На проде кэш должен чиститься и без активного Telegram-соединения.
-    # Фоновая задача короткая и запускается после прогрева WSGI; локальные
-    # тестовые приложения без настроенного постоянного хранилища не трогаем.
-    if (os.environ.get("SKILLWOOD_DB_PATH")
-            and os.environ.get("SKILLWOOD_MEDIA_ROOT")):
-        telegram_bridge.schedule_media_cache_trim()
+    # Start on the first request in the actual worker, after any uWSGI fork.
+    if db_path != ':memory:' and os.environ.get("SKILLWOOD_MEDIA_ROOT") and (
+            os.environ.get("SKILLWOOD_DATABASE_URL") or os.environ.get("SKILLWOOD_DB_PATH")):
+        @app.before_request
+        def _ensure_cache_worker():
+            telegram_bridge.schedule_media_cache_trim()
 
     @app.errorhandler(BadRequest)
     @app.errorhandler(RequestEntityTooLarge)
@@ -1701,8 +1703,7 @@ def create_app(db_path: str | None = None) -> Flask:
 
     @app.errorhandler(telegram_bridge.MediaStoreFullError)
     def _media_store_full(error):
-        detail = (str(error) + '. Освободите место в медиа и повторите '
-                  'отправку.')
+        detail = 'Недостаточно места на сервере. Повторите отправку позже.'
         wants_json = (request.path.startswith('/api/')
                       or request.path == '/add_media'
                       or request.headers.get('X-Requested-With')
@@ -1731,7 +1732,6 @@ def _write_encrypted_media_path(full_path: str, data: bytes) -> None:
     from data.crypto import encrypt_bytes
 
     encrypted = encrypt_bytes(data)
-    os.makedirs(os.path.dirname(full_path), exist_ok=True)
     try:
         replacing_size = (os.path.getsize(full_path)
                           if os.path.exists(full_path) else 0)
@@ -1742,10 +1742,16 @@ def _write_encrypted_media_path(full_path: str, data: bytes) -> None:
     temp_path = full_path + '.tmp-' + uuid.uuid4().hex
     committed = False
     try:
+        os.makedirs(os.path.dirname(full_path), exist_ok=True)
         with open(temp_path, 'wb') as f:
             f.write(encrypted)
         os.replace(temp_path, full_path)
         committed = True
+    except OSError as exc:
+        if exc.errno in (errno.ENOSPC, getattr(errno, 'EDQUOT', 122)):
+            telegram_bridge._invalidate_media_usage_cache()
+            raise telegram_bridge.MediaStoreFullError('Недостаточно места на сервере') from exc
+        raise
     finally:
         if not committed:
             try:
@@ -1763,9 +1769,6 @@ def _store_media_bytes(owner_id: int, data: bytes, subdir: str | None = None):
     _write_encrypted_media_path(
         os.path.join(_media_root(), stored_path), data)
     return stored_path
-
-
-_ALBUM_UPLOAD_STAGE_MAX_AGE_SECONDS = 6 * 60 * 60
 
 
 def _album_upload_stage_path(owner_id: int, stage_id: str) -> str:
@@ -1822,12 +1825,18 @@ def _local_photo_preview(stored_path):
     data = _read_media_bytes(stored_path)
     if not data:
         return None
+    # Most Telegram JPEGs already fit the display size. Don't fork ffmpeg
+    # for each visible thumbnail on a shared CPU.
+    if (len(data) <= 512 * 1024 and data.startswith(b'\xff\xd8\xff')
+            and b'\xff\xe1' not in data and b'\xff\xed' not in data):
+        return data
     ffmpeg = _ffmpeg_executable()
     if not ffmpeg:
         return None
     try:
         return subprocess.run(
-            [ffmpeg, '-loglevel', 'error', '-protocol_whitelist', 'pipe',
+            [ffmpeg, '-nostdin', '-loglevel', 'error', '-protocol_whitelist', 'pipe',
+             '-filter_threads', '1',
              '-threads', '1', '-f', 'image2pipe', '-i', 'pipe:0',
              '-frames:v', '1', '-vf',
              "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",
@@ -1853,15 +1862,14 @@ def _cache_photo_preview(path, data):
                     if not entry.name.endswith('.enc') or not entry.is_file():
                         continue
                     stat = entry.stat()
-                    entries.append((stat.st_mtime_ns, entry.path, stat.st_size))
+                    entries.append((max(stat.st_atime_ns, stat.st_mtime_ns), entry.path, stat.st_size))
             remaining = sum(size for _, _, size in entries)
             for n, (_, old_path, size) in enumerate(sorted(entries)):
                 if (remaining <= _PHOTO_PREVIEW_MAX_BYTES
                         and len(entries) - n <= _PHOTO_PREVIEW_MAX_FILES):
                     break
-                os.remove(old_path)
+                telegram_bridge.discard_cached_preview(old_path, size)
                 remaining -= size
-                telegram_bridge._invalidate_media_usage_cache()
         except (OSError, telegram_bridge.MediaStoreFullError):
             logger.debug('Photo preview cache unavailable', exc_info=True)
 
@@ -2223,6 +2231,23 @@ def _lock_media_outbox(db, user_id):
         db.query(User.id).filter(User.id == user_id).with_for_update().one()
 
 
+def _upload_photo_dimensions(width, height):
+    """Optional layout hints from the browser, never used for decoding."""
+    try:
+        width, height = int(width), int(height)
+    except (TypeError, ValueError, OverflowError):
+        return None, None
+    if not (1 <= width <= 32768 and 1 <= height <= 32768):
+        return None, None
+    return width, height
+
+
+def _photo_size_payload(attachment):
+    if attachment.photo_width and attachment.photo_height:
+        return {'width': attachment.photo_width, 'height': attachment.photo_height}
+    return {}
+
+
 def _manual_send_duplicate_payload(db, msg, user_id: int) -> dict:
     _attach_media(db, [msg])
     _attach_forwards(db, [msg], user_id)
@@ -2248,7 +2273,7 @@ def _manual_send_duplicate_payload(db, msg, user_id: int) -> dict:
         'fwd_from': getattr(msg, 'fwd_quote', None),
         'attachments': [
             {'id': a.id, 'kind': a.kind, 'mime': a.mime,
-             'name': a.original_name,
+             'name': a.original_name, **_photo_size_payload(a),
              'has_sticker_pack': bool(a.sticker_pack_key)}
             for a in getattr(msg, 'media', [])
         ],
@@ -2362,7 +2387,8 @@ def _attach_message_file(db, user_id: int, message_id: int, kind: str,
                          dedup_key: str | None = None,
                          sticker_pack_key: str | None = None,
                          sticker_pack_title: str | None = None,
-                         sticker_item_key: str | None = None):
+                         sticker_item_key: str | None = None,
+                         photo_dimensions=(None, None)):
     from data.attachments import Attachment
 
     existing = (db.query(Attachment)
@@ -2377,10 +2403,12 @@ def _attach_message_file(db, user_id: int, message_id: int, kind: str,
             existing.sticker_item_key = sticker_item_key
             db.flush()
         return existing
+    width, height = photo_dimensions if kind == 'image' else (None, None)
     att = Attachment(
         user_id=user_id,
         message_id=message_id,
         kind=kind,
+        photo_width=width, photo_height=height,
         mime=mime or None,
         original_name=original_name or None,
         stored_path=stored_path,
@@ -3124,7 +3152,8 @@ def _ensure_synapse_handle(db, owner_id: int, partner):
     return handle
 
 
-def _mirror_direct_message_for_owner(db, direct_msg, owner_id: int, users_by_id: dict):
+def _mirror_direct_message_for_owner(db, direct_msg, owner_id: int, users_by_id: dict,
+                                     photo_dimensions=(None, None)):
     partner_id = (direct_msg.recipient_id
                   if direct_msg.sender_id == owner_id else direct_msg.sender_id)
     partner = users_by_id.get(partner_id)
@@ -3141,7 +3170,8 @@ def _mirror_direct_message_for_owner(db, direct_msg, owner_id: int, users_by_id:
                         Messages.outgoing.is_(outgoing))
                 .first())
     if existing is not None:
-        _mirror_direct_attachments_to_message(db, direct_msg, owner_id, existing)
+        _mirror_direct_attachments_to_message(db, direct_msg, owner_id, existing,
+                                              photo_dimensions)
         return existing
     msg = Messages(
         sender='Вы' if outgoing else _dm_user_card(partner)['display_name'],
@@ -3155,12 +3185,13 @@ def _mirror_direct_message_for_owner(db, direct_msg, owner_id: int, users_by_id:
     )
     db.add(msg)
     db.flush()
-    _mirror_direct_attachments_to_message(db, direct_msg, owner_id, msg)
+    _mirror_direct_attachments_to_message(db, direct_msg, owner_id, msg,
+                                          photo_dimensions)
     return msg
 
 
 def _mirror_direct_attachments_to_message(db, direct_msg, owner_id: int,
-                                          mirror_msg):
+                                          mirror_msg, photo_dimensions=(None, None)):
     from data.direct import DirectAttachment
 
     atts = (db.query(DirectAttachment)
@@ -3171,6 +3202,7 @@ def _mirror_direct_attachments_to_message(db, direct_msg, owner_id: int,
         _attach_message_file(
             db, owner_id, mirror_msg.id, att.kind, att.mime,
             att.original_name, att.stored_path, att.size,
+            photo_dimensions=photo_dimensions,
             sticker_pack_key=att.sticker_pack_key,
             sticker_pack_title=att.sticker_pack_title,
             sticker_item_key=att.sticker_item_key)
@@ -3228,6 +3260,7 @@ class _DirectMediaUnavailableError(RuntimeError):
 def _persist_direct_message(sender_id: int, recipient_id: int,
                             text: str | None, created_at: datetime,
                             *, attachment=None, client_send_key=None,
+                            photo_dimensions=(None, None),
                             sender_handle_id=None, sender_contact_name=None,
                             reply_to_message_id=None, excerpt=None,
                             forward_source_id=None, forward_meta=None):
@@ -3299,9 +3332,9 @@ def _persist_direct_message(sender_id: int, recipient_id: int,
         partner = write_db.get(User, recipient_id)
         users_by_id = {sender_id: me, recipient_id: partner}
         sender_msg = _mirror_direct_message_for_owner(
-            write_db, direct_msg, sender_id, users_by_id)
+            write_db, direct_msg, sender_id, users_by_id, photo_dimensions)
         recipient_msg = _mirror_direct_message_for_owner(
-            write_db, direct_msg, recipient_id, users_by_id)
+            write_db, direct_msg, recipient_id, users_by_id, photo_dimensions)
 
         if forward_meta is not None:
             _apply_forward_meta(sender_msg, forward_meta)
@@ -3324,7 +3357,7 @@ def _persist_direct_message(sender_id: int, recipient_id: int,
             write_db.flush()
             _apply_forward_meta(sender_msg, forward_meta)
             _mirror_direct_attachments_to_message(
-                write_db, direct_msg, sender_id, sender_msg)
+                write_db, direct_msg, sender_id, sender_msg, photo_dimensions)
 
         reply_quote = None
         if (reply_to_message_id is not None and sender_msg is not None
@@ -6471,12 +6504,14 @@ def register_routes(app: Flask) -> None:
         ).hexdigest()[:32]
         stored_path = _album_upload_stage_path(user_id, stage_id)
         _write_encrypted_media_path(_safe_media_full_path(stored_path), data)
+        width, height = _upload_photo_dimensions(
+            request.form.get('photo_width'), request.form.get('photo_height'))
         token = URLSafeTimedSerializer(
             app.config['SECRET_KEY'], salt='album-stage-v1').dumps({
                 'u': int(user_id), 'c': int(contact_id),
                 'k': send_key, 's': stage_id,
                 'n': (upload.filename or 'media')[:255],
-                'm': mime, 'z': len(data),
+                'm': mime, 'z': len(data), 'w': width, 'h': height,
             })
         return jsonify({
             'ok': True, 'stage_token': token, 'size': len(data),
@@ -6667,6 +6702,8 @@ def register_routes(app: Flask) -> None:
                 total_size += size
                 prepared.append({
                     'staged_path': stored_path,
+                    'photo_dimensions': _upload_photo_dimensions(
+                        staged.get('w'), staged.get('h')),
                     'size': size,
                     'name': str(staged.get('n') or 'media')[:255],
                     'mime': mime,
@@ -6674,7 +6711,9 @@ def register_routes(app: Flask) -> None:
                              else 'video'),
                 })
         else:
-            for upload in uploads:
+            widths = request.form.getlist('photo_width')
+            heights = request.form.getlist('photo_height')
+            for index, upload in enumerate(uploads):
                 mime = (upload.mimetype or '').lower()
                 if not (mime.startswith('image/')
                         or mime.startswith('video/')):
@@ -6698,6 +6737,10 @@ def register_routes(app: Flask) -> None:
                 total_size += len(data)
                 prepared.append({
                     'data': data,
+                    'photo_dimensions': (_upload_photo_dimensions(
+                        widths[index], heights[index])
+                        if len(widths) == len(heights) == len(uploads)
+                        else (None, None)),
                     'size': len(data),
                     'name': upload.filename or 'media',
                     'mime': mime,
@@ -6726,7 +6769,11 @@ def register_routes(app: Flask) -> None:
                     stored_path = f'{user_id}/{uuid.uuid4().hex}.enc'
                     stored_full = _safe_media_full_path(stored_path)
                     os.makedirs(os.path.dirname(stored_full), exist_ok=True)
-                    os.replace(_safe_media_full_path(staged_path), stored_full)
+                    staged_full = _safe_media_full_path(staged_path)
+                    # A staged file can already be hours old. Promote it as
+                    # a new write, protected until the DB commit below.
+                    os.utime(staged_full, None)
+                    os.replace(staged_full, stored_full)
                     promotions.append((staged_path, stored_path))
                 else:
                     stored_path = _store_media_bytes(user_id, item['data'])
@@ -6771,7 +6818,8 @@ def register_routes(app: Flask) -> None:
                 db.flush()
                 attachment = _attach_message_file(
                     db, user_id, msg.id, item['kind'], item['mime'],
-                    item['name'], stored_paths[index], item['size'])
+                    item['name'], stored_paths[index], item['size'],
+                    photo_dimensions=item['photo_dimensions'])
                 rows.append(msg)
                 attachments.append(attachment)
             db.commit()
@@ -6807,6 +6855,7 @@ def register_routes(app: Flask) -> None:
                     'kind': attachment.kind,
                     'mime': attachment.mime,
                     'name': attachment.original_name,
+                    **_photo_size_payload(attachment),
                     'has_sticker_pack': False,
                 }],
             })
@@ -6997,6 +7046,9 @@ def register_routes(app: Flask) -> None:
                 persisted = _persist_direct_message(
                     user_id, partner_id, direct_text or None, now,
                     attachment=prepared,
+                    photo_dimensions=(_upload_photo_dimensions(
+                        request.form.get('photo_width'), request.form.get('photo_height'))
+                        if prepared else (None, None)),
                     client_send_key=client_send_key,
                     sender_handle_id=synapse_handle.id,
                     sender_contact_name=contact.display_name,
@@ -7050,7 +7102,7 @@ def register_routes(app: Flask) -> None:
                             'forwarded': forward_source is not None,
                             'attachments': [
                                 {'id': a.id, 'kind': a.kind, 'mime': a.mime,
-                                 'name': a.original_name,
+                                 'name': a.original_name, **_photo_size_payload(a),
                                  'has_sticker_pack': bool(a.sticker_pack_key)}
                                 for a in local_atts
                             ]})
@@ -7275,7 +7327,8 @@ def register_routes(app: Flask) -> None:
                     write_db.flush()  # нужно msg.id для Attachment
                     att = _attach_message_file(
                         write_db, user_id, msg.id, kind, mime, upload_name,
-                        stored_path, len(data))
+                        stored_path, len(data), photo_dimensions=_upload_photo_dimensions(
+                            request.form.get('photo_width'), request.form.get('photo_height')))
                     return msg, att
 
                 try:
@@ -7317,6 +7370,7 @@ def register_routes(app: Flask) -> None:
                         'kind': att.kind,
                         'mime': att.mime,
                         'name': att.original_name,
+                        **_photo_size_payload(att),
                         'has_sticker_pack': False,
                     }],
                 }
@@ -10669,10 +10723,7 @@ def register_routes(app: Flask) -> None:
         with _photo_preview_loads[hash((owner, key)) % len(_photo_preview_loads)]:
             raw = _read_media_bytes(relative)
             if raw:
-                try:
-                    os.utime(path, None)
-                except OSError:
-                    pass
+                _touch_media_access(path)
             else:
                 raw = (_local_photo_preview(stored_path)
                        or telegram_bridge.download_photo_preview(chat_id, tg_id, owner))
@@ -10685,7 +10736,7 @@ def register_routes(app: Flask) -> None:
                 db.rollback()
                 _cache_photo_preview(path, raw)
         response = Response(raw, mimetype='image/jpeg')
-        response.headers['Cache-Control'] = 'private, no-cache'
+        response.headers['Cache-Control'] = 'private, max-age=300, must-revalidate'
         response.headers['Vary'] = 'Cookie'
         response.headers['X-Content-Type-Options'] = 'nosniff'
         response.add_etag()

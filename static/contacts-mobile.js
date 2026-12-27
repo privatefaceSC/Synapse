@@ -26,9 +26,9 @@
     },true);
     const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
         ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
-    async function api(url, body) {
+    async function api(url, body, signal) {
         const response = await fetch(url, {
-            method: body ? 'POST' : 'GET', body,
+            method: body ? 'POST' : 'GET', body, signal,
             headers: {'X-Requested-With':'XMLHttpRequest'}
         });
         if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
@@ -283,8 +283,12 @@
             window.mobileChats.selection?.toggle(wrap);
             return;
         }
+        const mode = list.dataset.archiveMode;
         wrap.classList.add('mob-tapped');
-        setTimeout(() => { wrap.classList.remove('mob-tapped'); open(); }, 80);
+        setTimeout(() => {
+            wrap.classList.remove('mob-tapped');
+            if (list.dataset.archiveMode === mode) open();
+        }, 80);
     }
     function setView(view) {
         if (view === 'list') window.__skillwoodExitSelection?.();
@@ -329,8 +333,13 @@
         layoutHeader(y);
         list.scrollTop = y;
     }
+    const headerPaused = () => column.matches('.mob-searching,.mob-editing,.d-none');
     function scrollHeader() {
-        if (!active() || pullStart?.dragging || column.matches('.mob-searching,.mob-editing,.d-none')) return;
+        if (!active() || headerPaused()) return;
+        // WebKit can report an elastic negative offset while our own pull
+        // gesture is already revealing the stories and the archive.
+        if (list.scrollTop < 0) list.scrollTop = 0;
+        if (pullStart?.dragging) return;
         const y = Math.max(0,list.scrollTop);
         if (y === lastY) return;
         if (passed && y < lastY) return forgetPassed();
@@ -345,6 +354,15 @@
     }
     list.addEventListener('scroll', scrollHeader,{passive:true});
     list.addEventListener('scrollend',forgetPassed);
+    // Editing, searching and opening a chat may clamp scrollTop while the
+    // header is paused. Resync before painting the list on return.
+    let paused = headerPaused();
+    new MutationObserver(() => {
+        const wasPaused = paused;
+        paused = headerPaused();
+        if (wasPaused && !paused) scrollHeader();
+    }).observe(column, {attributeFilter:['class']});
+    window.addEventListener('pageshow', scrollHeader);
     function snap(toStory,toArchive) {
         cancelAnimationFrame(settle);
         const start = performance.now(), fromStory = stories, fromArchive = archived;
@@ -363,6 +381,15 @@
         if (value) list.scrollTop = 0;
         snap(value && !ribbon.hidden ? storyHeight : 0, archived);
     };
+    window.mobileChats.resetHeader = () => {
+        cancelAnimationFrame(settle);
+        clearTimeout(cleanup);
+        pullStart = null;
+        column.classList.remove('mob-pulling');
+        stories = archived = passed = 0;
+        list.scrollTop = 0;
+        layoutHeader(0);
+    };
     // Stories can expire or disappear on refresh while the strip is open.
     if (title) new MutationObserver(() => {
         if (!ribbon.hidden) return;
@@ -378,7 +405,7 @@
     list.addEventListener('touchstart', event => {
         if (pullStart?.dragging) endPull({type:'touchcancel'});
         pullStart = null;
-        if (!active() || !title || event.touches.length !== 1 ||
+        if (!active() || !title || archive.hidden || event.touches.length !== 1 ||
             column.matches('.mob-searching,.mob-editing')) return;
         forgetPassed();
         if (list.scrollTop > 1) return;
@@ -420,7 +447,9 @@
         const extra = Math.max(0,distance - storyHeight);
         stories = ribbon.hidden ? 0 : Math.min(distance,storyHeight) + 38 * extra / (extra + 70);
         const threshold = ribbon.hidden ? 64 : storyHeight + 86;
-        archived = pullStart.archived || archiveHeight * clamp((distance-threshold) / 60,1);
+        // A second pull may interrupt a partially settled row. Keep expanding
+        // from that point instead of treating a fractional height as fully open.
+        archived = Math.max(pullStart.archived,archiveHeight * clamp((distance-threshold) / 60,1));
         if (archived >= archiveHeight) {
             pullStart.peak = dy;
             pullStart.spread = stories;
@@ -442,7 +471,7 @@
     list.addEventListener('touchend', endPull);
     list.addEventListener('touchcancel', endPull);
     list.addEventListener('wheel', event => {
-        if (active() && title && list.scrollTop <= 0 && event.deltaY < -8 &&
+        if (active() && title && !archive.hidden && list.scrollTop <= 0 && event.deltaY < -8 &&
             !column.matches('.mob-editing,.mob-searching')) {
             if (ribbon.hidden || stories >= storyHeight) snap(stories,archiveHeight);
             else snap(storyHeight,archived);

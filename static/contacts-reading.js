@@ -12,20 +12,58 @@ window.chatReading = (() => {
         const {id, messenger, topic_id} = data.contact;
         const storeKey = key(id, messenger, topic_id);
         const pending = new Set();
-        let unseen = new Set(), count = 0, queued, timer, frame, anchor;
+        const rows = new Map();
+        let unseen = new Set(), count = 0, queued, timer, frame, anchor, measuredTop;
         let pinned = false, disposed = false, ready = false;
         const observer = new ResizeObserver(() => {
-            if (!ready || disposed || !c.isConnected) return;
-            if (pinned && !state.more) c.scrollTop = c.scrollHeight;
-            else if (anchor) options.restore(c, anchor);
+            if (!ready || disposed || !c.isConnected || !c.clientHeight) return;
+            compensate();
+            checkpoint();
             schedule();
         });
-        const state = {update, leave, observeRows, count:() => count, more:false};
+        const state = {update, leave, observeRows, restore, count:() => count, more:false};
 
         function observeRows() {
             observer.disconnect();
             observer.observe(c);
-            c.querySelectorAll('.bubble-row,.media-album').forEach(row => observer.observe(row));
+            rows.clear();
+            for (const block of c.children) {
+                if (block.matches('.media-album')) {
+                    for (const row of block.querySelectorAll('.bubble-row')) rows.set(row.dataset.messageId,block);
+                } else if (block.matches('.bubble-row')) rows.set(block.dataset.messageId,block);
+                else continue;
+                observer.observe(block);
+            }
+            // Patching can prepend a page, jump to a message or follow a send.
+            // The caller chooses that position before the next layout frame.
+            anchor = null;
+            pinned = false;
+            if (ready) schedule();
+        }
+
+        function checkpoint() {
+            anchor = options.capture(c);
+            measuredTop = c.scrollTop;
+            pinned = !state.more && c.scrollHeight - c.clientHeight - measuredTop < 3;
+        }
+        function restore(target) {
+            options.restore(c,target,rows.get(String(target.id)));
+            checkpoint();
+        }
+        function compensate() {
+            if (!anchor?.id) return;
+            const movement = c.scrollTop - measuredTop;
+            const gap = c.scrollHeight - c.clientHeight - c.scrollTop;
+            // Keep following the end only if the reader hasn't scrolled away.
+            if (pinned && !state.more && movement >= -.5) {
+                if (gap > .5) c.scrollTop = c.scrollHeight;
+                return;
+            }
+            const block = rows.get(String(anchor.id));
+            if (!block?.isConnected) return;
+            // Photo loads and momentum can move the anchor in the same frame.
+            // Preserve the user's displacement, correcting layout shifts only.
+            options.restore(c,anchor,block,movement);
         }
 
         function update(page) {
@@ -67,17 +105,18 @@ window.chatReading = (() => {
         function measure(leaving = false) {
             frame = null;
             if (disposed || !ready || !c.isConnected || !c.clientHeight || document.hidden) return;
-            anchor = options.capture(c);
+            // A scroll frame may run before ResizeObserver delivers its batch.
+            compensate();
+            checkpoint();
             const gap = c.scrollHeight - c.clientHeight - c.scrollTop;
-            pinned = !state.more && gap < 3;
             if (!leaving && state.more && gap < 320) options.next();
             const viewport = c.getBoundingClientRect();
             const read = [];
             for (const mid of unseen) {
                 if (pending.has(mid)) continue;
-                const row = c.querySelector('.bubble-row[data-message-id="' + mid + '"]');
-                if (!row) continue;
-                const box = (row.closest('.media-album') || row).getBoundingClientRect();
+                const row = rows.get(mid);
+                if (!row?.isConnected) continue;
+                const box = row.getBoundingClientRect();
                 if (box.bottom > viewport.bottom + 1 && !pinned) break;
                 read.push(mid);
             }
