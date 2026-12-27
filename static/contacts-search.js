@@ -55,7 +55,6 @@
     }
     input.addEventListener('focus', () => {
         if (!active() || column.matches('.mob-editing,.mob-searching')) return;
-        column.classList.remove('mob-fold-search');
         bar.style.setProperty('--search-rise', (bar.offsetTop - 8) + 'px');
         column.classList.add('mob-searching');
         fitPanel();

@@ -1,18 +1,55 @@
 // Shared by chat/album photos and profile pictures. Keep page zoom and scroll
 // independent of the picture, including the last finger after a pinch.
-window.synapsePhotoGestures = function (box, image, move, close) {
+window.synapsePhotoGestures = function (box, image, move, close, neighbor) {
     const mobile = matchMedia('(max-width:767.98px), (pointer:coarse)');
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
     const clamp = (n, bound) => Math.min(bound, Math.max(-bound, n));
     const distance = (a,b) => Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY);
     let scale = 1, x = 0, y = 0, start, pinch, dismissTimer, blocked = false;
+    let slide, direction;
+
+    function clearSlide() {
+        slide?.remove();
+        slide = direction = null;
+    }
+    // Drag both pages as a single strip. Use the adjacent preview only.
+    // Restoring an original is deferred until the change is committed.
+    function dragPage(dx, animate = false) {
+        const delta = dx ? -Math.sign(dx) : direction;
+        if (delta && delta !== direction) {
+            clearSlide();
+            const src = neighbor(delta);
+            if (src) {
+                direction = delta;
+                slide = new Image();
+                slide.alt = '';
+                slide.style.cssText = 'position:absolute;pointer-events:none;transition:none';
+                slide.className = image.className;
+                slide.src = src;
+                image.after(slide);
+            }
+        }
+        const transition = animate && !reduced.matches
+            ? 'transform 180ms cubic-bezier(.2,.7,.25,1)' : 'none';
+        const translate = px => 'translate3d(' + px + 'px,0,0)';
+        image.style.transition = transition;
+        image.style.transform = translate(slide ? dx : dx * .18);
+        if (slide) {
+            slide.style.transition = transition;
+            slide.style.transform = translate(dx + direction * (box.clientWidth + 12));
+        }
+    }
 
     function reset() {
         clearTimeout(dismissTimer);
+        clearSlide();
         dismissTimer = start = pinch = null;
         x = y = 0;
         scale = 1;
-        image.style.transform = image.style.transition = '';
+        // A CSS transition here would send the incoming page sliding back
+        // from the previous page's off-screen position.
+        image.style.transition = mobile.matches ? 'none' : '';
+        image.style.transform = '';
         box.style.backgroundColor = box.style.transition = box.style.opacity = '';
     }
     function paint(drag = 0, animate = false) {
@@ -45,6 +82,7 @@ window.synapsePhotoGestures = function (box, image, move, close) {
         if (!mobile.matches || dismissTimer || control(e)) return;
         const [a,b] = e.touches;
         if (b) {
+            clearSlide();
             blocked = true;
             start = null;
             pinch = {distance:distance(a,b) || 1, scale,
@@ -53,7 +91,7 @@ window.synapsePhotoGestures = function (box, image, move, close) {
             paint();
         } else {
             blocked = scale > 1;
-            start = {left:a.clientX, top:a.clientY, x, y, drag:0};
+            start = {left:a.clientX, top:a.clientY, x, y, drag:0, at:e.timeStamp};
         }
     }, {passive:true});
     box.addEventListener('touchmove', e => {
@@ -73,13 +111,29 @@ window.synapsePhotoGestures = function (box, image, move, close) {
                 start.axis = Math.abs(dy) > Math.abs(dx) ? 'y' : 'x';
             }
             if (start.axis === 'y') paint(start.drag = dy);
+            else dragPage(start.dx = dx);
         }
     }, {passive:false});
     function finish(e) {
         if (!start && !pinch) return;
         if (blocked && e.cancelable) e.preventDefault();
         const drag = start?.drag || 0;
+        const horizontal = start?.axis === 'x';
+        const dx = start?.dx || 0;
+        const elapsed = e.timeStamp - start?.at;
         start = pinch = null;
+        if (horizontal) {
+            const turn = e.type !== 'touchcancel' && direction &&
+                (Math.abs(dx) > Math.min(96, box.clientWidth * .2) ||
+                    (Math.abs(dx) > 28 && Math.abs(dx) / Math.max(1, elapsed) > .42));
+            const delta = direction;
+            dragPage(turn ? -delta * (box.clientWidth + 12) : 0, true);
+            dismissTimer = setTimeout(() => {
+                reset();
+                if (turn) move(delta);
+            }, reduced.matches ? 0 : 180);
+            return;
+        }
         if (e.type === 'touchcancel' || Math.abs(drag) < Math.min(120, box.clientHeight * .18)) {
             if (drag) paint(0, true);
             return;

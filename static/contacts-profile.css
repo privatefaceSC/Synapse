@@ -1,5 +1,5 @@
 @media (max-width:767.98px) {
-    .mob-layer { position:fixed; z-index:1045; inset:0; overflow:auto; background:var(--paper); color:var(--ink); overscroll-behavior:contain; padding:env(safe-area-inset-top) 14px calc(42px + var(--safe)); animation:mob-fade .2s ease-out; scrollbar-width:none }
+    .mob-layer { position:fixed; z-index:1045; inset:0; overflow:auto; background:var(--paper); color:var(--ink); overscroll-behavior:none; overflow-anchor:none; padding:env(safe-area-inset-top) 14px calc(42px + var(--safe)); animation:mob-fade .2s ease-out; scrollbar-width:none }
     .mob-layer[hidden],.mob-layer [hidden] { display:none!important }
     .mob-layer header { display:flex; align-items:center; justify-content:space-between; height:66px; padding:10px 0; position:sticky; top:0; z-index:4; pointer-events:none }
     .mob-layer header button { pointer-events:auto }
@@ -9,21 +9,52 @@
     .mob-layer.collapsed header { background:var(--paper) }
     .mob-layer.collapsed header > div { opacity:1 }
     .mob-layer.collapsed [data-act=edit] { visibility:hidden }
-    .mob-hero { position:relative; margin:-42px -14px 0; text-align:center }
-    .mob-portrait {
-        width:100px; height:100px; margin:auto; overflow:hidden; background:linear-gradient(145deg,#59affd,#6550da);
-        color:white; font-size:40px; font-weight:600; border-radius:50%; display:grid; place-items:center;
-        transform:scale(var(--shrink,1)); transform-origin:50% 70%; transition:width .28s,height .28s,border-radius .28s;
+    .mob-hero {
+        --expand:0; --closed:calc(1 - var(--expand)); --motion:260ms cubic-bezier(.2,.8,.2,1);
+        display:flow-root; position:relative; text-align:center; isolation:isolate;
+        margin:calc(-42px - (24px + env(safe-area-inset-top)) * var(--expand)) -14px 0;
+        transition:margin-top var(--motion);
     }
-    .mob-portrait img { display:block; width:100%; height:100%; object-fit:cover; min-height:0; min-width:0 }
-    .mob-hero > strong { display:block; margin-top:11px; font-size:26px; font-weight:600; letter-spacing:-.4px; padding:0 12px; overflow-wrap:anywhere }
-    .mob-hero > span { display:block; margin-top:2px; color:var(--dim); font-size:15px }
+    .zoomed .mob-hero { --expand:1 }
+    .mob-portrait {
+        width:calc(100px + (100% - 100px) * var(--expand));
+        height:calc(100px + (min(100vw + env(safe-area-inset-top) + 10px,60dvh) - 100px) * var(--expand) + var(--stretch,0px));
+        position:relative; margin:auto; overflow:hidden; background:linear-gradient(145deg,#59affd,#6550da);
+        color:white; font-size:40px; font-weight:600; border-radius:calc(50% * var(--closed)); display:grid; place-items:center;
+        transform:scale(var(--shrink,1)); transform-origin:50% 70%; transition:width var(--motion),height var(--motion),border-radius var(--motion);
+        -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+    }
+    .mob-layer .mob-portrait:active { opacity:1 }
+    .mob-portrait img {
+        position:absolute; inset:0; width:100%; height:100%; object-fit:cover; pointer-events:none;
+        transform:translate3d(calc(100% * var(--position,0) + var(--slide,0px)),0,0);
+        transition:transform var(--motion);
+    }
+    .mob-portrait:after {
+        content:""; position:absolute; inset:0; pointer-events:none; opacity:var(--expand);
+        background:linear-gradient(#0005,transparent 28%,transparent 62%,#000b); transition:opacity var(--motion);
+    }
+    .mob-portrait-bars {
+        position:absolute; z-index:1; top:calc(env(safe-area-inset-top) + 2px); inset-inline:8px;
+        display:flex; gap:3px; opacity:var(--expand); transition:opacity var(--motion); pointer-events:none;
+    }
+    .mob-portrait-bars i { flex:1; height:2px; border-radius:2px; background:#fff6 }
+    .mob-portrait-bars i.active { background:#fff }
+    .mob-hero > strong,.mob-hero > span {
+        display:block; width:fit-content; position:relative; max-width:100%; padding:0 16px;
+        left:calc(50% * var(--closed)); transform:translateX(calc(-50% * var(--closed)));
+        transition:left var(--motion),transform var(--motion),margin var(--motion),font-size var(--motion),color var(--motion);
+        pointer-events:none; overflow-wrap:anywhere;
+    }
+    .mob-hero > strong {
+        margin-top:calc(11px - 73px * var(--expand)); font-size:calc(26px - 4px * var(--expand));
+        font-weight:600; letter-spacing:-.4px;
+    }
+    .mob-hero > span { margin:2px 0 calc(14px * var(--expand)); color:var(--dim); font-size:15px }
     .mob-hero > .mob-action { display:block; margin:11px auto }
-    .zoomed .mob-hero { margin-top:-66px; text-align:left; color:#fff }
-    .zoomed .mob-portrait { width:100%; height:min(100vw,60dvh); border-radius:0 }
-    .zoomed .mob-portrait:after { content:""; position:absolute; inset:50% 0 0; background:linear-gradient(transparent,#000a) }
-    .zoomed .mob-hero > strong { position:absolute; bottom:34px; font-size:22px; pointer-events:none }
-    .zoomed .mob-hero > span { position:absolute; bottom:12px; left:13px; color:white; pointer-events:none }
+    .zoomed .mob-hero > :is(strong,span) { color:white; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+    .dragging-portrait .mob-hero { --motion:0s }
+    @media (prefers-reduced-motion:reduce) { .mob-hero { --motion:0s } }
     .mob-actions { display:flex; gap:9px; margin:30px 0 18px }
     .mob-actions button { background:var(--card); display:grid; flex:1; border-radius:19px; gap:4px; place-content:center; justify-items:center; height:58px; color:var(--blue); font-size:12px }
     .mob-actions svg { width:23px; height:23px }

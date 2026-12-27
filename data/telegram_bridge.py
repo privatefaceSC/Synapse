@@ -2699,14 +2699,20 @@ async def _download_photo_preview(chat_id, tg_message_id, user_id):
     sizes = _photo_sizes(msg)
     # Never ask Telethon for an unspecified size or for the largest size.
     # A small photo can have just one representation, its original.
-    candidates = [s for s in sizes[:-1] if max(s.w, s.h) <= 320
+    candidates = [s for s in sizes[:-1] if max(s.w, s.h) <= 1280
                   and s.w * s.h < sizes[-1].w * sizes[-1].h]
-    if candidates:
+    for candidate in reversed(candidates):
+        # Telethon 1.41 accepts progressive sizes by type string only.
+        progressive = getattr(candidate, 'sizes', None)
+        size = max(progressive) if progressive else getattr(candidate, 'size', 0)
+        if (size or 0) > 768 * 1024:
+            continue
         try:
-            data = await msg.download_media(file=bytes, thumb=candidates[-1])
+            data = await msg.download_media(
+                file=bytes, thumb=candidate.type if progressive else candidate)
         except Exception:
-            data = None  # The tiny inline image may still be available.
-        if data and len(data) <= 256 * 1024:
+            continue
+        if data and len(data) <= 768 * 1024:
             return data
     from telethon.utils import stripped_photo_to_jpg
     for size in getattr(msg.photo, "sizes", None) or []:
@@ -6324,7 +6330,7 @@ async def _fetch_profile_photos(chat_id, limit, user_id=None):
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
     try:
-        entity = await client.get_entity(int(chat_id))
+        entity = await client.get_entity('me' if chat_id is None else int(chat_id))
     except Exception:  # noqa: BLE001
         return []
     photos = []
@@ -6348,7 +6354,7 @@ async def _download_profile_photo_by_id(chat_id, photo_id, user_id=None):
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
     try:
-        entity = await client.get_entity(int(chat_id))
+        entity = await client.get_entity('me' if chat_id is None else int(chat_id))
     except Exception:  # noqa: BLE001
         return None
     async for ph in client.iter_profile_photos(entity, limit=50):

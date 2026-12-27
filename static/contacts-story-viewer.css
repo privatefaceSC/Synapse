@@ -13,10 +13,14 @@
 }
 #story-viewer button:active, #story-viewer button:disabled { opacity:.62 }
 #story-viewer .ui-icon { width:26px; height:26px; stroke-width:1.55 }
-.sv-stage {
-    flex:1; min-height:0; position:relative; border-radius:12px; overflow:hidden;
+.sv-pages { flex:1; min-height:0; position:relative; overflow:hidden }
+.sv-stage,.sv-adjacent {
+    position:absolute; inset:0; border-radius:12px; overflow:hidden;
     background:linear-gradient(145deg,#2c2634,#11121e 64%,#171c27); isolation:isolate;
 }
+.sv-adjacent { pointer-events:none; display:grid; place-items:center }
+.sv-adjacent img { position:absolute; width:100%; height:100%; object-fit:contain; opacity:.72 }
+.sv-adjacent strong { position:relative; text-shadow:0 1px 5px #0007 }
 .sv-stage, .sv-actions { touch-action:none }
 .sv-media, .sv-media > * { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; object-fit:contain }
 .sv-pending { opacity:0 }

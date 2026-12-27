@@ -21,15 +21,38 @@
     .mobile-only [hidden], .mobile-only[hidden], #col-list.d-none, #col-feed.d-none, .contacts-app-menu-btn { display:none!important }
     body.contacts-locked .contacts-shell { padding:env(safe-area-inset-top,0px) 0 0!important; background:var(--paper); width:100%; overflow:hidden }
     #col-list,#col-feed { min-width:0; height:100% }
-    #col-list { position:relative; gap:0; background:var(--paper) }
+    #col-list {
+        position:relative; gap:0; background:var(--paper);
+        --list-gutter:clamp(10px,calc(10vw - 23px),16px);
+        --list-face:clamp(54px,calc(10vw + 21px),60px);
+        --muted-badge:#606064;
+        --lens:linear-gradient(155deg,#ffffff1a,transparent 58%,#ffffff0d),#2c2c2ec4;
+        --lens-rim:inset 0 1px 1px #ffffff42,inset 0 0 0 .65px #ffffff2b,inset 0 -1px 2px #ffffff1a,0 3px 14px #0002;
+        --lens-active:#111114b8;
+    }
+    [data-bs-theme=dark] #col-list { --card:#19191b; --dim:#8e8e93; --rule:#ffffff20 }
+    [data-bs-theme=light] #col-list {
+        --muted-badge:#c7c7cc;
+        --lens:linear-gradient(155deg,#ffffffa6,transparent 58%,#ffffff3b),#f6f7f9cc;
+        --lens-rim:inset 0 1px 1px white,inset 0 0 0 1px #ffffff80,0 1px 5px #0002,0 5px 16px #0001;
+        --lens-active:#ffffffdb;
+    }
     :where(.mobile-only,.mob-layer,.mob-sheet,#mob-player) :where(button,a),button.mobile-only {
         border:0; background:none; padding:0; cursor:pointer; font:inherit; text-decoration:none; color:inherit;
     }
     .mobile-only button:active,.mob-layer button:active { opacity:.74 }
     #mob-head,.mob-page header { display:flex; flex:none; align-items:center; gap:6px; padding:10px 12px; position:relative }
     .mob-page header { justify-content:space-between; font-size:17px }
-    #mob-head { background:var(--card) }
-    #mob-head #mob-edit { margin-right:auto }
+    #mob-head { background:var(--card); padding-inline:var(--list-gutter) 12px }
+    #mob-head #mob-edit {
+        margin-right:auto; font-size:17px; font-weight:500;
+        background:var(--lens); box-shadow:var(--lens-rim);
+    }
+    #mob-head #mob-compose {
+        width:44px; padding:0; box-shadow:var(--lens-rim);
+        background:linear-gradient(145deg,#4291ff,#2a78f6);
+    }
+    #mob-head #mob-compose svg { width:23px; height:23px; stroke-width:1.55 }
     body .mob-glass,#col-list .archive-back,#feed .feed-header-top > :is(button,.feed-back-btn,.flex-fill),#feed .pinned-bar,#feed #composer > :where(button,textarea),
     #selection-bar > *,#mob-player {
         display:inline-flex; align-items:center; justify-content:center;
@@ -48,7 +71,7 @@
     #col-list .archive-head ~ .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
     #col-list .archive-head ~ .contact-search input { background:var(--inset); color:var(--ink); padding-right:12px; border:none; height:43px; font-size:16px }
     body .mob-blue { background:linear-gradient(145deg,#56aeff,#2576ff); color:white }
-    #mob-title { position:absolute; left:48%; transform:translateX(-50%); display:flex; align-items:center; font-size:17px; font-weight:650; gap:7px }
+    #mob-title { position:absolute; left:50%; transform:translateX(-50%); display:flex; align-items:center; font-size:17px; font-weight:600; gap:7px }
     .mob-identity .avatar,.mob-person .avatar,.mob-member .avatar {
         width:34px; height:34px; flex:none; border-radius:50%; display:grid; place-items:center;
         font-size:16px; font-weight:600; color:white; overflow:hidden;
@@ -64,9 +87,9 @@
         border:0; touch-action:pan-x; -webkit-user-select:none; user-select:none; isolation:isolate;
     }
     #messenger-folders {
-        width:calc(100% - 30px); margin:0 15px 7px; padding:3px; gap:1px; border-radius:32px;
-        background:linear-gradient(#39393c,#414143); box-shadow:var(--edge),0 0 0 32px var(--card);
-        clip-path:inset(0 -15px -7px);
+        width:calc(100% - var(--list-gutter) - 12px); margin:0 12px 4px var(--list-gutter); padding:3px; gap:1px; border-radius:32px;
+        background:linear-gradient(#323235,#404042); box-shadow:var(--edge),0 0 0 32px var(--card);
+        clip-path:inset(0 -12px -4px calc(-1 * var(--list-gutter)));
         --selected:#212124;
     }
     [data-bs-theme=light] #messenger-folders { background:#e8e8ed; --selected:#fff }
@@ -111,26 +134,41 @@
     #col-list .contact-list .contact-row-wrap.pinned { background:var(--card) }
     #col-list .contact-list .contact-row-wrap .contact-row {
         border:0; box-shadow:none; background:none; color:var(--ink); border-radius:0;
-        padding:0 12px; gap:11px; transition:none; transform:none; min-height:76px;
+        padding:0 12px 0 var(--list-gutter); gap:10px; transition:none; transform:none; min-height:78px;
     }
     #col-list .contact-list .contact-row-wrap.mob-tapped .contact-row { background:var(--rule) }
     #col-list .contact-list .contact-row::before,#col-list .contact-list .contact-row::after,#col-list .contact-list .contact-presence { display:none }
-    #col-list .contact-list .contact-row .avatar { width:56px; height:56px; border:0; border-radius:50%; flex:0 0 56px; box-shadow:none; font-size:21px }
-    #col-list .contact-list .contact-meta { display:flex; flex:1; min-width:0; flex-direction:column; justify-content:center; border-bottom:.5px solid var(--rule); height:76px; gap:2px }
+    #col-list .contact-list .contact-row .avatar {
+        width:var(--list-face); height:var(--list-face); flex:0 0 var(--list-face);
+        border:0; border-radius:50%; box-shadow:none; font-size:22px; transform:none;
+    }
+    #col-list .contact-list .contact-meta {
+        display:flex; flex:1; min-width:0; flex-direction:column;
+        height:78px; padding:9px 0; gap:1px; position:relative;
+    }
+    #col-list .contact-list .contact-meta:after {
+        content:""; position:absolute; inset:auto -12px 0 0; height:1px;
+        transform:scaleY(.5); transform-origin:bottom; background:var(--rule);
+    }
     #col-list .contact-list .contact-meta > div:not(.contact-presence) { display:flex; justify-content:space-between; align-items:center; min-width:0; gap:6px }
-    #col-list .contact-list .name { font-size:16px; font-weight:650; color:var(--ink); text-overflow:ellipsis; white-space:nowrap; overflow:hidden; line-height:20px }
+    #col-list .contact-list .name { font-size:16px; font-weight:600; color:var(--ink); text-overflow:ellipsis; white-space:nowrap; overflow:hidden; line-height:20px }
     #col-list .contact-list :is(.time,.status-marks) { font-size:13px; color:var(--dim); flex:none }
-    #col-list .contact-list .preview-line { min-width:0; flex:1; overflow:hidden }
+    #col-list .contact-list .preview-line { min-width:0; flex:1; overflow:hidden; align-self:flex-start }
+    #col-list .contact-list .contact-meta > div:last-child { flex:1 }
     #col-list .contact-list .contact-row-wrap:not(.has-activity) .contact-preview-content { display:flex; align-items:flex-start }
-    #col-list .contact-list .preview { font-size:15px; color:var(--dim); line-height:19px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; overflow-wrap:anywhere; max-height:38px }
-    #col-list .contact-list .badge-unread { background:#338cff; color:#fff; box-shadow:none; min-width:21px; height:21px; padding:0 6px; font-size:13px; line-height:21px }
-    #col-list .contact-list .badge-unread.muted { background:#898991; color:black }
+    #col-list .contact-list .preview { margin:0; font-size:15px; color:var(--dim); line-height:19.5px; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; white-space:normal; overflow:hidden; overflow-wrap:anywhere; max-height:39px }
+    #col-list .contact-list .preview.draft-preview { color:#ff5b61 }
+    #col-list .contact-list .badge-unread { background:#307efa; color:#fff; box-shadow:none; min-width:21px; height:21px; padding:0 6px; font-size:13px; line-height:21px; font-weight:500; margin:0 }
+    #col-list .contact-list .badge-unread.muted { background:var(--muted-badge); color:black }
     #col-list:not(.mob-editing) .contact-kebab { opacity:0!important; pointer-events:none }
     #col-list.mob-editing .contact-kebab { opacity:1 }
     #col-list.mob-editing .contact-row { padding-right:48px }
     #mob-tabs {
-        position:absolute; z-index:42; bottom:calc(12px + var(--safe)); left:12px; width:calc(100% - 24px); padding:4px;
-        height:65px; display:flex; box-shadow:var(--edge),0 6px 18px #0003;
+        position:absolute; z-index:42; bottom:max(18px,var(--safe)); inset-inline:clamp(12px,calc(10vw - 17px),22px); padding:4px;
+        height:62px; display:flex; background:var(--lens); box-shadow:var(--lens-rim),0 6px 24px #0002;
+        /* Shade the labels even when the compositor can't sample the backdrop. */
+        background:linear-gradient(transparent 45%,color-mix(in srgb,var(--card) 55%,transparent) 75%),var(--lens);
+        -webkit-backdrop-filter:blur(16px) saturate(165%); backdrop-filter:blur(16px) saturate(165%);
         --tab-width:calc((100% - 8px) / 3); --tab-x:var(--tab-width);
         --leading:.36s cubic-bezier(.22,.74,.28,1); --trailing:.36s cubic-bezier(.29,.62,.32,1);
         touch-action:manipulation; -webkit-user-select:none; user-select:none;
@@ -141,16 +179,17 @@
     #mob-tabs::before {
         content:""; position:absolute; top:4px; bottom:4px; border-radius:42px; pointer-events:none;
         left:calc(4px + var(--tab-x)); right:calc(100% - 4px - var(--tab-x) - var(--tab-width));
-        background:linear-gradient(150deg,#ffffff1c,transparent 65%),var(--inset);
-        opacity:.8; box-shadow:var(--edge),0 1px 5px #0002;
+        background:linear-gradient(150deg,#ffffff0b,transparent 65%),var(--lens-active);
+        box-shadow:inset 0 1px 1px #ffffff0f,0 1px 4px #0001;
         transition:left var(--trailing),right var(--leading);
     }
     #mob-tabs[data-direction=left]::before { transition:left var(--leading),right var(--trailing) }
-    #mob-tabs button { position:relative; flex:1; min-width:0; height:100%; font-size:11px; font-weight:600; border-radius:42px; display:grid; gap:3px; place-content:center; justify-items:center; transition:color .22s ease }
-    #mob-tabs .ui-icon { width:26px; height:26px; stroke-width:2 }
+    #mob-tabs button { position:relative; flex:1; min-width:0; height:100%; font-size:10.5px; font-weight:500; border-radius:42px; display:grid; gap:3px; place-content:center; justify-items:center; transition:color .22s ease }
+    #mob-tabs .ui-icon { width:30px; height:26px; stroke-width:1.75 }
+    #mob-tabs :is([data-section=people],[data-section=chats]) svg { fill:currentColor; stroke:none }
     #mob-tabs button[aria-current=page] { color:var(--blue) }
     #mob-tabs button:active { opacity:1 }
-    #mob-tabs b { position:absolute; top:1px; left:calc(50% + 10px); background:#ff4049; color:white; border-radius:12px; min-width:19px; padding:2px 4px; font-variant-numeric:tabular-nums }
+    #mob-tabs b { position:absolute; top:2px; left:calc(50% + 8px); background:#ff3848; color:white; border-radius:12px; min-width:18px; padding:2px 5px; font-variant-numeric:tabular-nums; font-size:12px; font-weight:500; line-height:14px }
     .mob-page { position:absolute; display:block; inset:0; overflow:auto; padding:0 12px calc(88px + var(--safe)); background:var(--paper); z-index:39; overscroll-behavior:contain; transition:opacity .18s ease }
     .mob-page[inert] {
         opacity:0; visibility:hidden; pointer-events:none; z-index:38;
@@ -196,7 +235,6 @@
 }
 @media (max-width:360px) {
     #messenger-folders .mf-btn { font-size:12px; padding:0 5px }
-    #mob-title { left:45% }
     #mob-head { padding-inline:8px; gap:3px }
     #mob-head .mob-glass { min-width:40px; padding:0 9px; font-size:14px }
 }

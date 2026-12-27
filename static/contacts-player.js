@@ -203,9 +203,10 @@
     feed.addEventListener('click', e => {
         if (!active() || e.target.closest('.selecting')) return;
         const el = e.target.closest('.mobile-voice,.media-vnote-wrap');
-        if (!el || el.classList.contains('load-error')) return;
+        if (!el) return;
         e.preventDefault();
         e.stopPropagation();
+        if (el.classList.contains('load-error')) window.loadDeferredVideo(el, false);
         const row = el.closest('.bubble-row');
         const header = $('#feed-header');
         const src = el.dataset.src || el.dataset.videoSrc;

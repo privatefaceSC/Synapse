@@ -1,7 +1,6 @@
 @media (max-width:767.98px) {
     #mob-title {
         margin-left:calc(var(--story-shift, 0px) * (1 - var(--mob-pull, 0)));
-        transition:margin-left .23s ease;
         height:44px;
     }
     #mob-title:disabled { opacity:1; cursor:default; -webkit-text-fill-color:currentColor }
@@ -10,8 +9,8 @@
         position:relative;
         display:block;
         flex:none;
-        height:calc(94px * var(--open));
-        transition:height .23s ease;
+        height:calc(94px * var(--open) + var(--stretch,0px));
+        z-index:4;
         background:var(--card);
     }
     #col-list:is(.mob-editing,.mob-searching) #mob-stories { display:none }
@@ -39,8 +38,8 @@
         pointer-events:auto;
         transform-origin:50% 31px;
         transform:translate(calc((var(--dx, 0px) + var(--scroll-x, 0px)) * (1 - var(--open))),
-                            calc(-65px * (1 - var(--open)))) scale(calc(.5 + .5 * var(--open)));
-        transition:transform .23s ease, opacity .23s ease;
+                            calc(-65px * (1 - var(--open)) + .5 * var(--stretch,0px)))
+                            scale(calc(.5 + .5 * var(--open)));
         -webkit-user-select:none; user-select:none;
         -webkit-touch-callout:none;
     }
@@ -66,10 +65,6 @@
         font-size:12px; line-height:16px; max-width:74px;
         text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
         opacity:clamp(0, 2 * var(--open) - 1, 1);
-        transition:opacity .23s ease;
     }
     #mob-stories .seen .story-label { color:var(--dim) }
-    #col-list.mob-pulling :is(#mob-title,#mob-stories,#mob-stories button,#mob-stories .story-label) {
-        transition:none;
-    }
 }

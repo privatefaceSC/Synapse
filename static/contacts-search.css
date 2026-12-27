@@ -1,12 +1,14 @@
+/* Avoid invalidating every chat descendant on each frame of header motion. */
+@property --header-visible { syntax:"<length>"; inherits:false; initial-value:54px }
 @media (max-width:767.98px) {
     #col-list:has(#mob-head) .contact-search {
         height:54px; margin:0; top:0; z-index:20;
-        transition:margin .21s ease, opacity .17s ease, top .22s ease;
+        transition:top .22s ease;
     }
     #col-list:has(#mob-head) .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
     #col-list:has(#mob-head) .contact-search input {
-        height:44px; padding:0 38px; text-align:center; font-size:16px;
-        border:none; background:color-mix(in srgb,var(--ink) 9%,var(--card));
+        height:44px; padding:0 38px; text-align:center; font-size:17px;
+        border:none; background:color-mix(in srgb,var(--ink) 7%,var(--card));
         color:var(--ink); box-shadow:none;
     }
     #col-list:has(#mob-head) .contact-search input::placeholder { color:var(--dim); opacity:1 }
@@ -15,9 +17,57 @@
     }
     #col-list:has(#mob-head):is(.mob-editing,.mob-searching) .search-icon { left:24px }
     #col-list:has(#mob-head):is(.mob-editing,.mob-searching) .contact-search input { text-align:left }
-    #col-list:has(#mob-head).mob-fold-search:not(.mob-searching,.mob-editing) .contact-search {
-        margin-top:-54px; opacity:0; visibility:hidden; pointer-events:none;
-        transition:margin .21s ease, opacity .17s ease, visibility 0s .21s;
+    /* A fixed scrollport under the folders lets the first chat follow the
+       search capsule at the same speed as the rest of the conversation list. */
+    #col-list:has(#mob-head) { --list-underlay:111px }
+    #col-list #contact-list {
+        position:relative; z-index:0; overflow-anchor:none;
+        margin-top:calc(-1 * (var(--header-visible,54px) + var(--list-underlay,0px)));
+        padding-top:calc(var(--header-inset,54px) + var(--list-underlay,0px));
+        scroll-padding-top:var(--list-underlay,0px);
+    }
+    #col-list:not(.mob-editing) #contact-list::after {
+        content:""; position:absolute; top:100%; width:1px;
+        height:var(--header-inset,54px); pointer-events:none;
+    }
+    #mob-head,#col-list .archive-head,#messenger-folders,#chat-folder-bar,#col-list #mob-player { position:relative; z-index:3 }
+    /* With search out of view, the rows continue under the glass controls. */
+    #col-list.mob-fold-search:not(.mob-editing,.mob-searching):has(#mob-head)::before {
+        content:""; position:absolute; inset:0 0 auto; height:var(--list-underlay);
+        pointer-events:none; z-index:1; background:color-mix(in srgb,var(--card) 75%,transparent);
+        -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+        -webkit-mask-image:linear-gradient(black 16%,#000b 57%,transparent);
+        mask-image:linear-gradient(black 16%,#000b 57%,transparent);
+    }
+    #col-list.mob-fold-search:not(.mob-editing,.mob-searching) #mob-head { background:transparent }
+    #col-list.mob-fold-search:not(.mob-editing,.mob-searching) #messenger-folders {
+        background:var(--lens); box-shadow:var(--lens-rim);
+        -webkit-backdrop-filter:blur(14px) saturate(155%); backdrop-filter:blur(14px) saturate(155%);
+    }
+    #col-list.mob-fold-search #messenger-folders .mf-btn.active::before { background:var(--lens-active) }
+    #col-list:not(.mob-editing,.mob-searching) .contact-search:has(#contact-search-input) {
+        --fraction:var(--shown,1);
+        --caption:clamp(0,5 * var(--fraction) - 4,1);
+        height:calc(54px * var(--fraction));
+        padding:calc(2px * var(--fraction)) 12px calc(8px * var(--fraction)) var(--list-gutter);
+        overflow:hidden;
+    }
+    #col-list:not(.mob-editing,.mob-searching) .contact-search #contact-search-input {
+        display:block; min-height:0; height:100%; line-height:1;
+        text-indent:21px;
+    }
+    #col-list:not(.mob-editing,.mob-searching) .contact-search #contact-search-input::placeholder,
+    #col-list:not(.mob-editing,.mob-searching) .contact-search:has(#contact-search-input) .search-icon {
+        opacity:var(--caption);
+    }
+    #col-list:not(.mob-editing,.mob-searching) .contact-search:has(#contact-search-input) .search-icon {
+        top:calc(24px * var(--fraction)); left:calc(50% - 36px);
+    }
+    #col-list.mob-fold-search:not(.mob-searching,.mob-editing) .contact-search {
+        visibility:hidden; pointer-events:none;
+    }
+    #col-list.mob-editing #contact-list {
+        margin-top:-54px; padding-top:54px;
     }
     /* Keep the same list viewport behind the panel so closing or returning
        from a result does not clamp its scroll position, even at the end. */

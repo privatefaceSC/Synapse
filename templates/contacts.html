@@ -5072,6 +5072,7 @@
     <button type="button" class="al-nav al-prev" id="al-prev"
             aria-label="Предыдущее фото">{{ contact_icon('chevron-left') }}</button>
     <img id="al-img" src="" alt="фото профиля">
+    <button type="button" class="al-retry" hidden>Загрузить фото ещё раз</button>
     <button type="button" class="al-nav al-next" id="al-next"
             aria-label="Следующее фото">{{ contact_icon('chevron-right') }}</button>
     <div class="al-counter" id="al-counter"></div>
@@ -5555,17 +5556,34 @@
     const nextBtn = document.getElementById('al-next');
     const counter = document.getElementById('al-counter');
     if (!box || !img) return;
+    const retry = box.querySelector('.al-retry');
+    retry.onclick = () => {
+        if (!urls[idx]) return;
+        const url = new URL(urls[idx], location.href);
+        if (url.origin === location.origin && /^https?:$/.test(url.protocol)) {
+            url.searchParams.set('retry', Date.now());
+            urls[idx] = url.href;
+        }
+        show(idx);
+    };
+    img.onerror = () => {
+        if (!urls.length || box.hidden) return;
+        img.style.visibility = 'hidden';
+        retry.hidden = false;
+    };
 
     let urls = [];
     let idx = 0;
     const resetGestures = window.synapsePhotoGestures(box, img, delta => {
         if (urls[idx + delta]) show(idx + delta);
-    }, close);
+    }, close, delta => urls[idx + delta]);
 
     function show(i) {
         if (!urls.length) return;
         resetGestures();
         idx = (i + urls.length) % urls.length;
+        retry.hidden = true;
+        img.style.visibility = '';
         img.src = urls[idx];
         updateControls();
     }
@@ -5578,13 +5596,13 @@
         if (nextBtn) nextBtn.style.display = urls.length > 1 ? '' : 'none';
     }
 
-    function open(urlList, portrait, history) {
+    function open(urlList, portrait, history, startIndex = 0) {
         urls = (urlList || []).slice();
         if (!urls.length) return;
         const session = urls;
         const origin = portrait?.getBoundingClientRect();
         idx = 0;
-        show(0);
+        show(startIndex);
         box.hidden = false;
         if (origin && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
             const end = img.getBoundingClientRect();
@@ -5721,10 +5739,19 @@
     const counter = document.getElementById('lb-counter');
     const tools = window.SynapseContactsMedia;
     if (!box || !img || !previous || !next || !counter || !tools) return;
+    // Older photos do not carry dimensions in the database. Size them from
+    // the decoded preview so tall screenshots do not leave side gutters.
+    function measurePhoto(photo) {
+        if (photo.matches?.('img.media-img[data-restore-url]:not([width])') && photo.naturalHeight)
+            photo.style.setProperty('--photo-ratio', photo.naturalWidth + ' / ' + photo.naturalHeight);
+    }
+    document.addEventListener('load', event => measurePhoto(event.target), true);
+    document.querySelectorAll('img.media-img[data-restore-url]:not([width])').forEach(measurePhoto);
     let items = [];
     let current = -1;
 
-    const resetGestures = window.synapsePhotoGestures(box, img, move, close);
+    const resetGestures = window.synapsePhotoGestures(box, img, move, close,
+        delta => items[current + delta]?.src);
     const status = document.getElementById('lb-status');
     const retry = status.querySelector('button');
     let active;
@@ -5749,8 +5776,14 @@
             original.src = url;
             await original.decode();
             if (signal.aborted) return;
+            // Reuse the decoded copy in this conversation until its row is replaced.
+            if (node.isConnected) {
+                node.dataset.full = url;
+                node.src = url;
+            }
             img.src = url;
-            img.animate?.([{opacity: .68}, {opacity: 1}], {duration: 180});
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+                img.animate?.([{opacity: .82}, {opacity: 1}], {duration: 150});
             status.hidden = true;
         } catch (error) {
             if (signal.aborted) return;
@@ -5768,8 +5801,9 @@
         stopLoading();
         const node = items[current];
         img.classList.toggle('enlarged', !!node.dataset.restoreUrl);
-        img.src = node.dataset.full || node.src;
-        if (node.dataset.restoreUrl) loadOriginal(node);
+        const ready = node.dataset.full && node.complete && node.naturalWidth;
+        img.src = ready ? node.dataset.full : node.src;
+        if (node.dataset.restoreUrl && !ready && !node.dataset.sentSrc) loadOriginal(node);
         previous.disabled = !position.hasPrevious;
         next.disabled = !position.hasNext;
         counter.textContent = (current + 1) + ' / ' + items.length;
@@ -5839,23 +5873,41 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     const isNote = wrap.dataset.videoKind === 'video_note'
         || wrap.classList.contains('media-vnote-wrap');
     const placeholder = wrap.querySelector('.media-video-load');
-    if (placeholder) placeholder.remove();
+    const poster = isNote && window.synapseRound?.poster(wrap);
     v = document.createElement('video');
     v.className = isNote ? 'media-video-note' : 'media-video';
     v.playsInline = true;
-    v.preload = 'metadata';
+    v.preload = poster ? 'none' : 'metadata';
     if (isNote) v.loop = true;
+    if (poster) {
+        v.poster = poster.src;
+        wrap.dataset.duration = wrap.dataset.time = poster.time;
+    }
+    if (isNote && !poster && placeholder) {
+        // WebKit can leave the video black even after loading its metadata.
+        placeholder.className = 'round-play';
+        placeholder.title = 'Воспроизвести видеосообщение';
+        placeholder.setAttribute('aria-label', placeholder.title);
+        placeholder.innerHTML = window.synapseIcon('play');
+        v.onplay = () => { placeholder.hidden = true; };
+        v.onpause = () => { placeholder.hidden = false; };
+    } else placeholder?.remove();
     v.addEventListener('loadedmetadata', function() {
         wrap.classList.remove('loading');
+        // На iOS одних метаданных недостаточно для показа первого кадра.
+        if (isNote && !poster && !autoplay && v.paused && v.readyState < 2) {
+            v.currentTime = 0.001;
+        }
     }, {once: true});
     v.addEventListener('error', function() {
+        if (v.parentNode !== wrap) return;
         wrap.classList.remove('loading');
         wrap.classList.add('deferred', 'load-error');
         wrap.innerHTML =
-            '<button type="button" class="media-video-load" disabled>'
-            + '<span class="media-video-load-ico">!</span>'
-            + '<strong>Файл удалён</strong>'
-            + '<small>Видео уже очищено с сервера.</small>'
+            '<button type="button" class="media-video-load">'
+            + '<span class="media-video-load-ico">' + window.synapseIcon('refresh') + '</span>'
+            + '<strong>Не удалось загрузить видео</strong>'
+            + '<small>Нажмите, чтобы повторить</small>'
             + '</button>';
     }, {once: true});
     wrap.classList.remove('deferred', 'load-error');
@@ -7829,6 +7881,35 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     let loadingOlderMessages = false;
     let pendingFiles = [];    // выбранные, но ещё не отправленные файлы
     const activeUploads = new Map(); // client_send_key -> локальный preview
+    // Keep a small, page-local window of sent photos across the upload receipt
+    // and polling. Acknowledging a send must not replace a sharp image with
+    // a blank network request, then a smaller Telegram thumbnail.
+    const sentPhotos = new Map();
+    let sentPhotoBytes = 0;
+    function keepSentPhoto(item, message) {
+        const attachment = message?.attachments?.find(a => a.kind === 'image');
+        if (!attachment || !message.id || message.scheduled || !item.url ||
+                !item.file?.type.startsWith('image/') || message.deleted) return false;
+        const size = item.sourceSize || item.file.size;
+        const limit = 24 * 1024 * 1024;
+        if (size > limit) return false;
+        const key = message.id + '/' + attachment.id;
+        if (sentPhotos.has(key)) return sentPhotos.get(key).url === item.url;
+        sentPhotos.set(key, {url:item.url, size});
+        sentPhotoBytes += size;
+        while (sentPhotos.size > 8 || sentPhotoBytes > limit) {
+            const [oldKey, old] = sentPhotos.entries().next().value;
+            sentPhotos.delete(oldKey);
+            sentPhotoBytes -= old.size;
+            for (const img of feed.querySelectorAll('img[data-sent-src]')) {
+                if (img.src !== old.url) continue;
+                img.src = img.dataset.sentSrc;
+                delete img.dataset.sentSrc;
+            }
+            URL.revokeObjectURL(old.url);
+        }
+        return true;
+    }
     let mediaDraftIndex = 0;
     let mediaDraftModal = null;
     let replyTarget = null;   // сообщение, на которое отвечаем (reply)
@@ -8804,6 +8885,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                         ? escapeHtml(a.local_url)
                         : `/attachments/${a.id}`;
                     const availability = a.availability || 'local';
+                    const sent = m.outgoing && !m.deleted && a.kind === 'image' &&
+                        sentPhotos.get(m.id + '/' + a.id);
+                    if (sent) {
+                        const fallback = a.preview_url ? escapeHtml(a.preview_url) : mediaUrl;
+                        return `<img class="media-img" src="${escapeHtml(sent.url)}" data-sent-src="${fallback}"`
+                            + (a.preview_url ? ` data-restore-url="/attachments/${a.id}/restore"` : '')
+                            + ' decoding="async" alt="Фото">';
+                    }
                     if (a.preview_url) {
                         const w = Number(a.width), h = Number(a.height);
                         const dimensions = w && h
@@ -8822,7 +8911,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     if (a.kind === 'sticker') return renderSticker(a, m);
                     if (a.kind === 'video_note')
                         return `<span class="media-vnote-wrap deferred" `
-                            + `data-video-src="/attachments/${a.id}" `
+                            + `data-video-src="${mediaUrl}" `
                             + `data-video-kind="video_note">`
                             + `<button type="button" class="media-video-load" `
                             + `title="Загрузить видеосообщение">`
@@ -9254,8 +9343,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             '.media-video-wrap.deferred[data-video-src], '
             + '.media-vnote-wrap.deferred[data-video-src]'
         ).forEach(wrap => {
-            if (videoBudget <= 0 || !mediaNearScrollViewport(wrap, root)) return;
-            if (window.loadDeferredVideo(wrap, false)) videoBudget -= 1;
+            const local = wrap.dataset.videoSrc.startsWith('blob:')
+                || (wrap.dataset.videoKind === 'video_note' && window.synapseRound?.poster(wrap));
+            if ((!local && videoBudget <= 0) || wrap.classList.contains('load-error')
+                    || !mediaNearScrollViewport(wrap, root)) return;
+            if (window.loadDeferredVideo(wrap, false) && !local) videoBudget -= 1;
         });
 
     }
@@ -9651,7 +9743,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     if (upload && upload.item) {
                         upload.item.receipt = message;
                         clearComposerDraftIfUnchanged(upload.item.draft);
-                        if (upload.item.url) URL.revokeObjectURL(upload.item.url);
+                        if (upload.item.url && !keepSentPhoto(upload.item, message))
+                            URL.revokeObjectURL(upload.item.url);
                     }
                     activeUploads.delete(message.client_send_key);
                 }
@@ -9959,6 +10052,31 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         scrollFabBadge?.classList.remove('show');
     }
 
+    function showChatLoading(id, topicId, keepPin) {
+        if (keepPin || !window.mobileChats?.active()) {
+            if (!keepPin) feed.replaceChildren();
+            feed.insertAdjacentHTML('beforeend', '<div class="empty-state">Открываем чат…</div>');
+            return;
+        }
+        const row = list.querySelector('.contact-row-wrap[data-contact-id="' + CSS.escape(String(id)) + '"]');
+        const topic = topicId && feed.querySelector('.forum-rows [data-topic-id="' + Number(topicId) + '"]');
+        const name = topic?.querySelector('strong')?.textContent ||
+            row?.querySelector('.name')?.firstChild?.textContent?.trim();
+        const avatar = row?.querySelector('.avatar')?.cloneNode(true);
+        const loading = document.createElement('div');
+        loading.className = 'chat-loading';
+        loading.innerHTML = '<button type="button" class="mob-glass" aria-label="Назад">' +
+            window.synapseIcon('chevron-left') + '</button><div class="mob-glass" role="status">' +
+            '<strong></strong><small>Загрузка…</small></div>';
+        loading.querySelector('strong').textContent = name || 'Чат';
+        loading.append(avatar || document.createElement('span'));
+        loading.querySelector('button').onclick = () => {
+            if (topic) openContact(id, 'Telegram', {push:false});
+            else showList({replace:true});
+        };
+        feed.replaceChildren(loading);
+    }
+
     async function openContact(id, messenger, opts) {
         opts = opts || {};
         leaveReading();
@@ -9998,8 +10116,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             for (const child of Array.from(feed.children)) {
                 if (child !== pinnedBar && !child.matches('.feed-header')) child.remove();
             }
-        } else feed.replaceChildren();
-        feed.insertAdjacentHTML('beforeend', '<div class="empty-state">Открываем чат…</div>');
+        }
+        showChatLoading(id, currentTopicId, keepPin);
         const qsParts = [];
         const useViewport = window.mobileChats?.active() && window.chatReading;
         const saved = useViewport && !opts.scrollToMessageId && !opts.latest
@@ -10138,7 +10256,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             delete list.dataset.revealOutgoing;
             const row = list.querySelector('.contact-row-wrap[data-contact-id="' + CSS.escape(promoted) + '"]');
             if (row?.offsetHeight) {
-                const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                const topInset = parseFloat(getComputedStyle(list).scrollPaddingTop) || 0;
+                const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top - topInset;
                 if (delta < 0) list.scrollTop += delta;
             }
         }
@@ -11654,7 +11773,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             item.prepared = true;
             return item;
         }
-        const prepared = await optimizeUploadImage(original);
+        const prepared = await (item.optimized || optimizeUploadImage(original));
         if (prepared && prepared !== original) {
             item.file = prepared;
         }
@@ -11745,6 +11864,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const upload = activeUploads.get(item.sendKey);
         if (!upload) return;
         activeUploads.delete(item.sendKey);
+        const retained = keepSentPhoto(item, data);
         if (data && data.scheduled) {
             const row = document.querySelector(
                 '.bubble-row[data-client-send-key="'
@@ -11754,6 +11874,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 && upload.destinationKey === currentUploadDestinationKey()) {
             const message = Object.assign({}, upload.message, data, {
                 id: data.id,
+                local_only: false,
                 outgoing: true,
                 client_send_key: item.sendKey,
                 tg_read: data.tg_read == null ? null : data.tg_read,
@@ -11768,7 +11889,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const container = document.getElementById('messages-container');
             if (container) patchMessagesContainer(container, combinedMessages());
         }
-        if (item.url) URL.revokeObjectURL(item.url);
+        if (item.url && !retained) URL.revokeObjectURL(item.url);
     }
 
     function failOptimisticUpload(item) {
@@ -11816,7 +11937,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const upload = activeUploads.get(item.sendKey);
             if (!upload) return;
             activeUploads.delete(item.sendKey);
-            if (item.url) urls.push(item.url);
+            if (item.url && (data?.scheduled || !keepSentPhoto(item, serverMessages[index])))
+                urls.push(item.url);
             if (data && data.scheduled) return;
             const payload = serverMessages[index];
             if (!payload || !payload.id
@@ -11824,6 +11946,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                         !== currentUploadDestinationKey()) return;
             const message = Object.assign({}, upload.message, payload, {
                 id: payload.id,
+                local_only: false,
                 outgoing: true,
                 client_send_key: item.sendKey,
                 album_id: payload.album_id || data.album_id
@@ -13169,7 +13292,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!edited || item !== pendingFiles[mediaDraftIndex]) return;
         URL.revokeObjectURL(item.url);
         pendingFiles[mediaDraftIndex] = {
-            ...item, file: edited, prepared: false,
+            ...item, file: edited, prepared: false, optimized: null, sourceSize: edited.size,
             url: URL.createObjectURL(edited),
         };
         showMediaDraft();
@@ -13182,6 +13305,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         usable.forEach(file => {
             pendingFiles.push({
                 file,
+                sourceSize:file.size,
                 url: URL.createObjectURL(file),
                 sendKey: makeClientSendKey('file'),
             });
@@ -13189,6 +13313,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         mediaDraftIndex = pendingFiles.length - usable.length;
         showMediaDraft();
         showPreview();
+        // Prepare the common single shot while the user is in the editor.
+        // Keep the original file for HD and discard this work after any edit.
+        const shot = pendingFiles[mediaDraftIndex];
+        if (usable.length === 1 && isEditableImage(shot.file)) {
+            requestAnimationFrame(() => {
+                if (!shot.prepared && !shot.hd && pendingFiles.includes(shot))
+                    shot.optimized = optimizeUploadImage(shot.file);
+            });
+        }
         const caption = mediaDraftModal
             && mediaDraftModal.querySelector('[data-media-caption]');
         if (caption && !mediaDraftModal.classList.contains('photo-draft')) caption.focus();

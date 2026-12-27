@@ -5,6 +5,8 @@
     const recent = {gallery: [], file: []};
     const icon = window.synapseIcon;
     const mobile = () => matchMedia('(max-width:767.98px), (pointer:coarse)').matches;
+    const appleTouch = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
     function open(form, attach) {
         if (document.querySelector('.attachment-sheet')) return;
@@ -34,7 +36,7 @@
         const panel = get('.att-panel'), scroll = get('.att-scroll'), grid = get('.att-items');
         const title = get('.att-title'), next = get('.att-next');
         const selected = new Set(), urls = new Map();
-        let mode = 'gallery', expanded = false;
+        let mode = 'gallery', expanded = false, direct = false;
         const camera = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M4 6h3l2-3h6l2 3h3a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>';
 
         function close() {
@@ -70,7 +72,7 @@
                 : `<button type="button" data-pick="file">${icon('folder-open')}Выбрать файлы</button>`;
             const hint = get('.att-hint');
             hint.hidden = recent[mode].length > 0;
-            hint.textContent = mode === 'gallery' ? 'Здесь появятся выбранные фото и видео'
+            hint.textContent = mode === 'gallery' ? 'Здесь видны только выбранные вами фото и видео'
                 : 'Здесь появятся выбранные файлы';
             recent[mode].forEach((file, i) => {
                 const cell = document.createElement('button');
@@ -99,6 +101,10 @@
             });
             update();
         }
+        function confirm() {
+            close();
+            if (form.isConnected && form.dataset.sending !== '1') attach([...selected]);
+        }
         dialog.onchange = event => {
             const input = event.target;
             if (!dialog.open || !input.files?.length) return;
@@ -106,6 +112,7 @@
             input.value = '';
             files.forEach(file => selected.add(file));
             recent[mode].unshift(...files);
+            if (direct && input.dataset.source === 'gallery') return confirm();
             render();
             scroll.scrollTop = 0;
             snap(true);
@@ -115,10 +122,9 @@
             if (event.target === dialog || btn === get('.att-close')) return close();
             if (!btn) return;
             if (btn === title) return snap(!expanded);
-            if (btn === next) {
-                close();
-                if (form.isConnected && form.dataset.sending !== '1') attach([...selected]);
-            } else if (btn.dataset.pick) {
+            direct = false;
+            if (btn === next) return confirm();
+            if (btn.dataset.pick) {
                 get(`[data-source="${btn.dataset.pick}"]`).click();
             } else if (btn.dataset.mode) {
                 mode = btn.dataset.mode;
@@ -132,7 +138,11 @@
         };
         // Do not let Escape cancel a photo draft beneath this sheet.
         dialog.onkeydown = event => event.stopPropagation();
-        dialog.oncancel = event => { event.preventDefault(); close(); };
+        dialog.oncancel = event => {
+            if (event.target !== dialog) return;
+            event.preventDefault();
+            close();
+        };
         dialog.onclose = () => {
             for (const list of Object.values(recent)) list.splice(36);
         };
@@ -176,6 +186,14 @@
         render();
         document.body.append(dialog);
         dialog.showModal();
+        if (appleTouch) {
+            // Stay inside the paperclip's user activation. Cancelling leaves
+            // the sheet available for documents, camera and recent picks.
+            const picker = get('[data-source="gallery"]');
+            direct = true;
+            picker.oncancel = () => { direct = false; };
+            picker.click();
+        }
     }
     window.contactsAttachments = {mobile, open};
 })();

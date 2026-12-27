@@ -1,10 +1,18 @@
+#avatar-lightbox .al-retry {
+    position:absolute; border:0; border-radius:24px; padding:12px 18px;
+    background:var(--glass,#333); color:var(--ink,#fff); box-shadow:var(--edge);
+}
 @media (max-width:767.98px) {
     #feed { --single-photo-height: min(460px, 56svh) }
-    .mobile-focus { --single-photo-height: 36svh }
+    .mobile-focus { --single-photo-height: min(30svh,260px) }
+    /* A native iOS selection must stay in the selectable copy, even when the
+       user drags a handle beyond its caption or dismisses the menu. */
+    #messages-container, .mobile-focus { -webkit-user-select:none; user-select:none }
+    #lightbox, #avatar-lightbox { overflow:hidden }
 
     /* A single photo sizes its bubble. Album cells keep their grid dimensions. */
     :is(#feed,.mobile-focus) .bubble:not(.media-album-grid *):has(> .media-img:only-of-type) {
-        width:fit-content;
+        width:var(--photo-bubble-width,fit-content);
         max-width:min(100%, 78vw, 320px);
         min-width:0;
         padding:0!important;
@@ -21,9 +29,9 @@
     }
     /* The preview can have far fewer pixels than the original. Apply the
        height limit to the width, then let the intrinsic ratio set the height. */
-    :is(#feed,.mobile-focus) .bubble:not(.media-album-grid *) > .media-img:only-of-type[data-restore-url] {
+    #feed .bubble:not(.media-album-grid *) > .media-img:only-of-type[data-restore-url]:not([data-sent-src]) {
         width:max(144px, calc(var(--single-photo-height) * var(--photo-ratio, 4 / 3)));
-        max-height:none;
+        max-height:var(--single-photo-height);
         aspect-ratio:auto var(--photo-ratio, 4 / 3);
     }
     :is(#feed,.mobile-focus) .bubble:not(.media-album-grid *):has(> .media-img:only-of-type)
@@ -42,4 +50,19 @@
         float:none;
         margin:3px 10px 6px;
     }
+    /* The height guard must also win when Telegram has no dimensions for
+       a portrait. Reserve space for the actual caption, even on a short screen. */
+    .mobile-focus .mob-preview.bubble:has(> .media-img) {
+        --photo-bubble-width:min(78vw,320px);
+        overflow:auto;
+        max-height:52svh;
+    }
+    :is(#feed,.mobile-focus) .mob-preview.bubble > .media-img:only-of-type {
+        width:100%;
+        max-height:var(--single-photo-height);
+        aspect-ratio:auto var(--photo-ratio,4 / 3);
+        object-fit:contain;
+        background:#000;
+    }
+    .mobile-focus .rp-open .mob-preview:has(> .text) { --single-photo-height:16svh }
 }

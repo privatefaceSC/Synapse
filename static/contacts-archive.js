@@ -29,7 +29,7 @@
             }
         }
         function sync() {
-            const visible = column.matches('.mob-expanded:not(.mob-editing,.mob-searching,.d-none)');
+            const visible = column.matches('.mob-archive-open:not(.mob-editing,.mob-searching,.d-none)');
             if (visible === expanded) return;
             expanded = visible;
             refresh();
@@ -62,7 +62,6 @@
     window.visualViewport?.addEventListener('resize', fitResults);
     input.addEventListener('focus', () => {
         if (!active()) return;
-        column.classList.remove('mob-fold-search');
         column.classList.add('mob-searching');
         fitResults();
     });

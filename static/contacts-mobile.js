@@ -92,6 +92,14 @@
                 $('.bubble > .text',cell)?.textContent.trim()) || row;
         }
         copy.classList.add('mob-preview');
+        const photo = !album && $(':scope > .media-img', bubble);
+        if (photo) {
+            const preview = $(':scope > .media-img', copy);
+            preview.loading = 'eager';
+            if (photo.naturalHeight) {
+                preview.style.setProperty('--photo-ratio', photo.naturalWidth + ' / ' + photo.naturalHeight);
+            }
+        }
         all('[id]',copy).forEach(n => n.removeAttribute('id'));
         all('audio,iframe',copy).forEach(n => n.remove());
         all('video',copy).forEach(n => {
@@ -163,7 +171,9 @@
         document.addEventListener('selectionchange', sync);
         menu.releaseSelection = () => {
             document.removeEventListener('selectionchange', sync);
-            if (body.contains(getSelection()?.anchorNode)) getSelection().removeAllRanges();
+            const selection = getSelection();
+            if (selection?.rangeCount && selection.getRangeAt(0).intersectsNode(menu))
+                selection.removeAllRanges();
         };
     }
     function focusMenu(menu, row, close) {
@@ -282,22 +292,98 @@
         if (view === 'feed') hideSearch();
     }
     window.mobileChats = {active, $, all, api, toast, sheet, esc, icon, focusMenu, deleteLabel, tap, setView, consumeHold};
-    // One gesture owns the whole header. The archive row and stories follow
-    // the same progress even when one of the two is unavailable.
-    let pullStart, progress = 0, lastTop = 0;
-    function reveal(value) {
-        progress = Math.max(0, Math.min(1, value));
-        column.style.setProperty('--mob-pull', String(progress));
-        column.classList.toggle('mob-expanded', progress > 0);
-        if (progress) column.classList.remove('mob-fold-search');
+    // Let the browser scroll up, including inertia. A matching top inset in the
+    // list keeps each pixel of header collapse from moving the rows twice.
+    const ribbon = $('#mob-stories'), title = $('#mob-title'), archive = $('#mob-archive');
+    const searchBar = $('.contact-search',column);
+    const storyHeight = 94, searchHeight = 54, archiveHeight = 78;
+    const clamp = (n, max) => Math.min(max, Math.max(0, n));
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    let pullStart, stories = 0, archived = 0, settle, cleanup, passed = 0, lastY = -1;
+    function layoutHeader(y) {
+        const story = clamp(stories - y,stories);
+        const search = clamp(stories + searchHeight - y,searchHeight);
+        const row = clamp(stories + searchHeight + archived - y,archived);
+        if (title) {
+            const progress = clamp(story / storyHeight,1);
+            ribbon.style.setProperty('--mob-pull',progress);
+            title.style.setProperty('--mob-pull',progress);
+            ribbon.style.setProperty('--stretch',Math.max(0,story - storyHeight) + 'px');
+            column.classList.toggle('mob-expanded', story > 0);
+            column.classList.toggle('mob-archive-open', row > 0);
+            archive.style.setProperty('--archive-shift', (row - archiveHeight) + 'px');
+        }
+        searchBar.style.setProperty('--shown',search / searchHeight);
+        column.classList.toggle('mob-fold-search',search === 0);
+        list.style.setProperty('--header-inset', (stories + searchHeight + archived) + 'px');
+        list.style.setProperty('--header-visible', (story + search + row) + 'px');
+        lastY = y;
     }
-    window.mobileChats.reveal = reveal;
+    // Reclaim the space for dismissed rows only once momentum has ended.
+    // Keep the first visible chat at the same physical position.
+    function forgetPassed() {
+        if (!passed) return;
+        const y = Math.max(0,list.scrollTop - passed);
+        if (passed > stories) archived = 0;
+        stories = passed = 0;
+        layoutHeader(y);
+        list.scrollTop = y;
+    }
+    function scrollHeader() {
+        if (!active() || pullStart?.dragging || column.matches('.mob-searching,.mob-editing,.d-none')) return;
+        const y = Math.max(0,list.scrollTop);
+        if (y === lastY) return;
+        if (passed && y < lastY) return forgetPassed();
+        if (y >= stories + searchHeight + archived) passed = stories + archived;
+        else if (y >= stories) passed = stories;
+        if (passed && !('onscrollend' in list)) {
+            clearTimeout(cleanup);
+            cleanup = setTimeout(forgetPassed,180);
+        }
+        if (Math.min(y,lastY) < stories + searchHeight + archived) layoutHeader(y);
+        else lastY = y;
+    }
+    list.addEventListener('scroll', scrollHeader,{passive:true});
+    list.addEventListener('scrollend',forgetPassed);
+    function snap(toStory,toArchive) {
+        cancelAnimationFrame(settle);
+        const start = performance.now(), fromStory = stories, fromArchive = archived;
+        function step(now) {
+            const time = reduced.matches ? 1 : clamp((now-start) / 235,1);
+            const t = 1 - (1-time) ** 3;
+            stories = fromStory + (toStory - fromStory) * t;
+            archived = fromArchive + (toArchive - fromArchive) * t;
+            layoutHeader(Math.max(0,list.scrollTop));
+            if (time < 1) settle = requestAnimationFrame(step);
+        }
+        settle = requestAnimationFrame(step);
+    }
+    window.mobileChats.reveal = value => {
+        forgetPassed();
+        if (value) list.scrollTop = 0;
+        snap(value && !ribbon.hidden ? storyHeight : 0, archived);
+    };
+    // Stories can expire or disappear on refresh while the strip is open.
+    if (title) new MutationObserver(() => {
+        if (!ribbon.hidden) return;
+        cancelAnimationFrame(settle);
+        const y = Math.max(0,list.scrollTop - stories);
+        stories = passed = 0;
+        layoutHeader(y);
+        list.scrollTop = y;
+    }).observe(ribbon, {attributeFilter:['hidden']});
+    narrow.addEventListener('change', () => {
+        if (active()) layoutHeader(Math.max(0,list.scrollTop));
+    });
     list.addEventListener('touchstart', event => {
+        if (pullStart?.dragging) endPull({type:'touchcancel'});
         pullStart = null;
-        if (!active() || list.scrollTop > 1 || event.touches.length !== 1 ||
-            column.matches('.mob-searching,.mob-editing') || !$('#mob-head')) return;
+        if (!active() || !title || event.touches.length !== 1 ||
+            column.matches('.mob-searching,.mob-editing')) return;
+        forgetPassed();
+        if (list.scrollTop > 1) return;
         const {clientX:x,clientY:y} = event.touches[0];
-        pullStart = {x,y,progress};
+        pullStart = {x,y,stories,archived,peak:0};
     }, {passive:true});
     list.addEventListener('touchmove', event => {
         if (!pullStart || event.touches.length !== 1) return;
@@ -305,37 +391,62 @@
         const dy = event.touches[0].clientY - pullStart.y;
         if (!pullStart.dragging) {
             if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
-            if (Math.abs(dx) >= Math.abs(dy) || (dy < 0 && !progress)) {
+            if (Math.abs(dx) >= Math.abs(dy) || dy < 0 || !event.cancelable) {
                 pullStart = null;
                 return;
             }
             pullStart.dragging = true;
+            cancelAnimationFrame(settle);
             column.classList.add('mob-pulling');
             cancelGesture();
         }
         if (event.cancelable) event.preventDefault();
-        reveal(pullStart.progress + dy / 105);
+        // A reversal during the same touch must follow the same order as
+        // lifting the finger and starting a fresh upward scroll.
+        if (pullStart.peak && dy < pullStart.peak) {
+            const remaining = pullStart.spread - (pullStart.peak - dy);
+            stories = Math.max(0,remaining);
+            let y = Math.max(0,-remaining);
+            if (y >= searchHeight + archiveHeight) pullStart.dismissed = true;
+            archived = pullStart.dismissed ? 0 : archiveHeight;
+            if (pullStart.dismissed) y = Math.max(0,y - archiveHeight);
+            layoutHeader(y);
+            list.scrollTop = y;
+            return;
+        }
+        // After the avatars spread, stretch the strip with resistance before
+        // revealing the archive. Without stories the archive is still reachable.
+        const distance = Math.max(0,pullStart.stories + dy - 6);
+        const extra = Math.max(0,distance - storyHeight);
+        stories = ribbon.hidden ? 0 : Math.min(distance,storyHeight) + 38 * extra / (extra + 70);
+        const threshold = ribbon.hidden ? 64 : storyHeight + 86;
+        archived = pullStart.archived || archiveHeight * clamp((distance-threshold) / 60,1);
+        if (archived >= archiveHeight) {
+            pullStart.peak = dy;
+            pullStart.spread = stories;
+        }
+        layoutHeader(0);
     }, {passive:false});
     function endPull(event) {
         if (pullStart?.dragging) {
             column.classList.remove('mob-pulling');
-            reveal(event.type === 'touchcancel' ? pullStart.progress : Number(progress >= .45));
+            if (event.type === 'touchcancel') {
+                list.scrollTop = 0;
+                snap(pullStart.stories,pullStart.archived);
+            }
+            else snap(stories >= storyHeight * .58 ? storyHeight : 0,
+                      archived >= archiveHeight * .5 ? archiveHeight : 0);
         }
         pullStart = null;
     }
     list.addEventListener('touchend', endPull);
     list.addEventListener('touchcancel', endPull);
-    list.addEventListener('scroll', () => {
-        if (!active() || pullStart?.dragging || column.matches('.mob-searching,.mob-editing')) return;
-        const y = Math.max(0, list.scrollTop);
-        if (y > 5 && progress) reveal(0);
-        if (y === 0 || lastTop - y > 7) column.classList.remove('mob-fold-search');
-        else if (y > 20 && y - lastTop > 7) column.classList.add('mob-fold-search');
-        if (!y || Math.abs(y - lastTop) > 7) lastTop = y;
-    }, {passive:true});
     list.addEventListener('wheel', event => {
-        if (active() && $('#mob-head') && list.scrollTop <= 0 && event.deltaY < -8 &&
-            !column.matches('.mob-editing,.mob-searching')) reveal(1);
+        if (active() && title && list.scrollTop <= 0 && event.deltaY < -8 &&
+            !column.matches('.mob-editing,.mob-searching')) {
+            if (ribbon.hidden || stories >= storyHeight) snap(stories,archiveHeight);
+            else snap(storyHeight,archived);
+        }
     }, {passive:true});
     $('#sb-chat').onclick = () => window.deleteMobileChat($('#feed-header').dataset.contactId);
     $('#sb-share').onclick = async () => {

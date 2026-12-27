@@ -29,14 +29,53 @@
 }
 .round-stage video {
     position:absolute; inset:4px; width:calc(100% - 8px); height:calc(100% - 8px);
-    border-radius:50%; object-fit:cover; background:#141820; transform:scaleX(-1);
+    border-radius:50%; object-fit:cover; background:#141820;
+    transition:filter .18s ease,opacity .18s ease;
 }
+.round-stage.front video { transform:scaleX(-1) }
+.round-stage.switching video { filter:blur(8px); opacity:.58 }
+.round-flip:not([hidden]) {
+    display:grid; place-items:center; position:absolute; bottom:calc(82px + env(safe-area-inset-bottom));
+    left:16px; width:48px; height:48px; border:0; border-radius:50%; cursor:pointer;
+    color:white; background:#ffffff21; box-shadow:inset 0 0 0 1px #ffffff42,0 3px 14px #0002;
+    backdrop-filter:blur(18px) saturate(160%); -webkit-backdrop-filter:blur(18px) saturate(160%);
+    touch-action:manipulation; transition:transform .18s ease;
+}
+.round-flip svg { width:26px; height:26px; transition:transform .3s ease }
+.round-stage.front .round-flip svg { transform:rotateY(180deg) }
+.round-flip:active { transform:scale(.9) }
+.round-flip:disabled { opacity:.55 }
 .round-stage [role=status] { position:absolute; color:white; font-size:15px }
 .round-stage.started [role=status],
 #composer:not(.voice-locked) .round-controls .primary,
 .voice-locked .round-controls :is(.voice-rec-hint,[data-voice-action="lock"]) { display:none }
 .round-controls .danger { margin-left:auto }
 .round-controls .voice-rec-hint { margin:0 auto }
+.media-vnote-wrap .round-play {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:48px; height:48px; padding:0 0 0 2px; border-radius:50%; border:1px solid #ffffff50;
+    background:#182331ad; color:white; cursor:pointer;
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+}
+.media-vnote-wrap .round-play svg { width:21px; height:21px; fill:currentColor }
+.media-vnote-wrap.mp-expanded .round-play { display:none }
+/* The transparent video bubble has no background behind its upload status. */
+#feed .media-vnote-wrap + .upload-state {
+    padding:6px 10px; min-width:0; border-radius:16px; color:white;
+    background:#101a28c9; box-shadow:inset 0 0 0 1px #ffffff25;
+    -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+}
+#feed .media-vnote-wrap + .upload-state:not(.failed) {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    margin:0; width:max-content; max-width:90%; pointer-events:none;
+}
+#feed .media-vnote-wrap + .upload-state .upload-spinner { border-color:#fff4; border-top-color:white }
+#feed .media-vnote-wrap + .upload-state .upload-progress { background:#fff3 }
+#feed .media-vnote-wrap + .upload-state .upload-progress > span { background:#5cc5ff }
+#feed .media-vnote-wrap.mp-expanded + .upload-state:not(.failed) { display:none }
+#feed .media-vnote-wrap + .upload-state.failed { margin-bottom:22px; flex-wrap:wrap }
+#feed .media-vnote-wrap + .upload-state.failed .upload-retry { color:#ffa49c }
 @media (prefers-reduced-motion:reduce) {
     #composer-voice[data-capture-mode] .ui-icon,.capture-hint,.round-ring { animation:none }
+    .round-stage video,.round-flip:not([hidden]),.round-flip svg { transition:none }
 }

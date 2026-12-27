@@ -364,8 +364,15 @@ def _private_media_response(full_path, mime, cache_key, *, touch=False):
             raw = decrypt_bytes(stream.read())
     except (OSError, ValueError, InvalidToken):
         return 'Not Found', 404
-    return apply_headers(Response(
+    response = apply_headers(Response(
         raw, mimetype=mime or 'application/octet-stream'))
+    if (mime or '').startswith('video/'):
+        # Safari probes the first bytes of an MP4 before it requests a frame.
+        # Range offsets refer to the decrypted file, not its stored size.
+        response.headers['Accept-Ranges'] = 'bytes'
+        response.make_conditional(request, accept_ranges=True,
+                                  complete_length=len(raw))
+    return response
 
 
 def _telegram_placeholder_media_kind(text):
@@ -1181,6 +1188,11 @@ def _has_markdown(text: str) -> bool:
     return bool(text and _MARKDOWN_RE.search(text))
 
 
+def _is_video_note_label(text, attachments):
+    return (text == _DM_PLACEHOLDER['video_note'] and len(attachments) == 1
+            and attachments[0].kind == 'video_note')
+
+
 def _attach_media(db, msgs):
     from data.attachments import Attachment
     from data.matching import is_media_placeholder
@@ -1212,7 +1224,8 @@ def _attach_media(db, msgs):
         # Если у сообщения есть вложение, а текст — это технический
         # плейсхолдер вида «📷 Фото», прячем его: само фото и так в bubble.
         # Реальная подпись остаётся как есть.
-        if (m.media or m.media_restore_kind) and is_media_placeholder(m.text):
+        if (_is_video_note_label(m.text, m.media) or
+                (m.media or m.media_restore_kind) and is_media_placeholder(m.text)):
             m.visible_text = ''
             m.visible_text_html = None
         else:
@@ -1601,6 +1614,14 @@ def create_app(db_path: str | None = None) -> Flask:
     # создание WSGI-приложения и даже лёгкий /api/ping после reload.
 
     app = Flask(__name__)
+
+    @app.url_defaults
+    def version_chat_assets(endpoint, values):
+        # A standalone iOS app can keep the previous scripts across releases.
+        if (endpoint == 'static' and values.get('filename', '').startswith('contacts')
+                and _BUILD_REVISION != 'unknown'):
+            values.setdefault('v', _BUILD_REVISION)
+
     app.config.update(
         SECRET_KEY=(os.environ.get('SKILLWOOD_SECRET_KEY')
                     or 'yandexlyceum_secret_key'),
@@ -1808,7 +1829,9 @@ def _local_photo_preview(stored_path):
         return subprocess.run(
             [ffmpeg, '-loglevel', 'error', '-protocol_whitelist', 'pipe',
              '-threads', '1', '-f', 'image2pipe', '-i', 'pipe:0',
-             '-frames:v', '1', '-vf', 'scale=320:320:force_original_aspect_ratio=decrease',
+             '-frames:v', '1', '-vf',
+             "scale='min(1280,iw)':'min(1280,ih)':force_original_aspect_ratio=decrease",
+             '-q:v', '3',
              '-threads', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', 'pipe:1'],
             input=data, capture_output=True, check=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
@@ -5511,6 +5534,32 @@ def register_routes(app: Flask) -> None:
         except Exception:
             return jsonify(error='unavailable'), 502
 
+    @app.get('/telegram/profile/avatars.json')
+    @app.get('/telegram/profile/avatar/<int:photo_id>')
+    def telegram_own_avatars(photo_id=None):
+        from data import telegram_bridge
+        owner = session.get('user_id')
+        if not owner:
+            return jsonify(error='unauthorized'), 401
+        if not telegram_bridge.connected_session(owner):
+            return jsonify(error='disconnected'), 409
+        headers = {'Cache-Control': 'private, no-store'}
+        # None resolves to "me" in this owner's session. The bridge only
+        # downloads a photo whose id is present in that account's history.
+        try:
+            if photo_id is None:
+                photos = telegram_bridge.fetch_profile_photos(None, user_id=owner)
+                return jsonify(items=[
+                    {'url': f'/telegram/profile/avatar/{photo["id"]}'}
+                    for photo in photos if photo.get('id')
+                ]), 200, headers
+            data = telegram_bridge.download_profile_photo_by_id(None, photo_id, user_id=owner)
+            if not data:
+                return '', 404
+            return Response(data, mimetype='image/jpeg', headers=headers)
+        except Exception:
+            return jsonify(error='unavailable'), 502
+
     @app.get('/telegram/profile/library.json')
     def telegram_profile_library():
         from data import telegram_bridge
@@ -6988,7 +7037,8 @@ def register_routes(app: Flask) -> None:
             msg = db.get(Messages, persisted['sender_message_id'])
             local_atts = _message_attachment_rows(db, msg.id)
             msg.media = local_atts
-            msg.visible_text = msg.text or ''
+            msg.visible_text = ('' if _is_video_note_label(msg.text, local_atts)
+                                else msg.text or '')
             msg.visible_text_html = None
             _attach_forwards(db, [msg], user_id)
             return jsonify({'ok': True, 'id': msg.id, 'time': msg.time,
@@ -8409,15 +8459,8 @@ def register_routes(app: Flask) -> None:
             return jsonify({'error': 'not_found'}), 404
         handles = db.query(MessengerHandle).filter(
             MessengerHandle.contact_id == contact.id, MessengerHandle.user_id == user_id).all()
-        _avatar_for(contact)
-        _mark_contact_creator_from_handles(contact, handles,
-                                           _creator_user_ids(db))
-        msgs_count = (db.query(Messages)
-                      .filter(Messages.handle_id.in_([h.id for h in handles]
-                                                     or [0]))
-                      .count()) if handles else 0
         is_group = any(_is_group_or_channel_handle(h) for h in handles)
-        return jsonify({
+        profile = {
             'ok': True,
             'contact': {
                 'id': contact.id,
@@ -8428,9 +8471,6 @@ def register_routes(app: Flask) -> None:
                 'muted': bool(contact.muted),
                 'archived': bool(contact.archived),
                 'blocked': contact.blocked_at is not None,
-                'messages_count': int(msgs_count),
-                'is_creator': bool(getattr(contact, 'is_creator', False)),
-                'creator_title': getattr(contact, 'creator_title', ''),
             },
             'messengers': [{
                 'name': h.messenger_name,
@@ -8440,10 +8480,20 @@ def register_routes(app: Flask) -> None:
                 'group': _is_group_handle(h),
             } for h in handles],
             'is_group': is_group,
-            'media_counts': _aggregate_media_counts(
+        }
+        # The mobile sheet loads only the visible media tab. Counting every
+        # message and attachment here would delay even opening the profile.
+        if request.args.get('brief') != '1':
+            _mark_contact_creator_from_handles(contact, handles, _creator_user_ids(db))
+            profile['contact'].update(
+                messages_count=(db.query(Messages).filter(
+                    Messages.handle_id.in_([h.id for h in handles])).count() if handles else 0),
+                is_creator=bool(getattr(contact, 'is_creator', False)),
+                creator_title=getattr(contact, 'creator_title', ''))
+            profile['media_counts'] = _aggregate_media_counts(
                 db, user_id, contact.id,
-                photos_only=is_group and all(h.messenger_name == 'MAX' for h in handles)),
-        })
+                photos_only=is_group and all(h.messenger_name == 'MAX' for h in handles))
+        return jsonify(profile)
 
     @app.post('/messages/<int:message_id>/favorite')
     def message_favorite(message_id):
@@ -10612,7 +10662,8 @@ def register_routes(app: Flask) -> None:
         stored_path = attachment.stored_path if attachment else None
         chat_id, tg_id = int(handle.tg_chat_id), int(message.tg_message_id)
         db.rollback()
-        key = f'{message_id}-{chat_id}-{tg_id}'
+        # Keep low-resolution cache entries from shadowing the new rendition.
+        key = f'display-{message_id}-{chat_id}-{tg_id}'
         relative = f'{owner}/tg_previews/{key}.enc'
         path = _safe_media_full_path(relative)
         with _photo_preview_loads[hash((owner, key)) % len(_photo_preview_loads)]:

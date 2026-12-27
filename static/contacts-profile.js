@@ -22,9 +22,10 @@
         (glyph ? icon(glyph) : '') + (cls.includes('only-icon') ? '' : esc(text)) + '</button>';
     const back = () => key('back','Назад','chevron-left','mob-glass only-icon');
     const avatar = c => '<button class="mob-portrait" data-act="zoom" aria-label="Фото профиля">' +
-        (c.photo ? '<img src="'+esc(c.photo)+'" alt="">' : esc(c.name[0] || '?')) + '</button>';
+        (c.photo ? '<img src="'+esc(c.photo)+'" draggable="false" alt="">' : esc(c.name[0] || '?')) + '</button>';
     function close() {
         revision++;
+        resetPortrait();
         observer.disconnect();
         current = null;
         layer.hidden = true;
@@ -33,7 +34,7 @@
         chosen.clear();
     }
     function goBack() {
-        if (layer.classList.contains('zoomed')) { layer.classList.remove('zoomed'); return; }
+        if (layer.classList.contains('zoomed')) { settlePortrait(false); return; }
         if (chosen.size) { chosen.clear(); refreshChosen(); return; }
         if ($('form',layer)) { render(); return; }
         close();
@@ -46,28 +47,60 @@
     }
     function failed(token) {
         if (revision !== token) return;
+        resetPortrait();
+        current = null;
         layer.innerHTML = '<header>'+back()+'</header><p>Не удалось загрузить профиль</p>' +
             '<a href="/telegram" class="mob-action mob-row">Проверить подключение Telegram</a>';
     }
     m.contact = async (id, initialTab) => {
         const token = begin();
+        const head = $('#feed-header');
+        const visible = head?.dataset.contactId === String(id);
+        const service = visible ? head.dataset.service : '';
+        const channel = visible && head.dataset.chatType === 'channel';
+        const group = channel || (visible && head.dataset.isGroup === '1');
+        const presence = visible && $('.feed-header-presence__text',head)?.textContent;
+        const status = (group,channel,service) => group ? (channel?'Канал':'Группа') : presence || service;
+        const c = current = {
+            id, service, group, channel, max:service === 'MAX' && group,
+            name:visible && $('.fw-semibold',head)?.firstChild?.textContent.trim(),
+            photo:visible && $('.avatar img',head)?.getAttribute('src'),
+            status:status(group,channel,service)
+        };
+        // Paint the live chat's header immediately. The selected tab can load
+        // independently, without waiting for profile metadata or Telegram.
+        const preview = c.name && service;
+        c.summary = api('/contacts/'+id+'/profile.json?brief=1');
+        if (preview) render(initialTab);
         try {
-            const data = await api('/contacts/'+id+'/profile.json');
+            const data = await c.summary;
             if (token !== revision) return;
-            const head = $('#feed-header');
-            const handle = data.messengers.find(h => h.name === head?.dataset.service) || data.messengers[0];
-            const service = handle?.name || '';
-            const group = handle ? handle.group || handle.tg_chat_type === 'channel' : data.is_group;
-            const channel = handle?.tg_chat_type === 'channel';
-            const tg = service === 'Telegram' && handle?.tg_chat_type === 'private' && handle.tg_chat_id;
-            current = {...data.contact, id, service, group, channel, tg, max:service === 'MAX' && group,
-                name:data.contact.display_name, photo:data.contact.avatar_url || $('.avatar img',head)?.getAttribute('src'),
-                status:group ? (channel?'Канал':'Группа') :
-                    $('.feed-header-presence__text',head)?.textContent || service};
-            render(initialTab);
-            if (tg) {
+            const handle = data.messengers.find(h => h.name === service) || data.messengers[0];
+            const previousPhoto = c.photo;
+            Object.assign(c,data.contact);
+            c.service = handle?.name || '';
+            c.channel = handle?.tg_chat_type === 'channel';
+            c.group = handle ? handle.group || c.channel : data.is_group;
+            c.max = c.service === 'MAX' && c.group;
+            c.tg = c.service === 'Telegram' && handle?.tg_chat_type === 'private' && handle.tg_chat_id;
+            c.name = c.display_name;
+            c.photo = c.avatar_url || previousPhoto;
+            c.status = status(c.group,c.channel,c.service);
+            if (!preview || service !== c.service || group !== c.group || channel !== c.channel) {
+                render(initialTab);
+            } else {
+                $('header strong',layer).textContent = $('.mob-hero > strong',layer).textContent = c.name;
+                $('.mob-fields',layer).innerHTML = fields(c);
+                $('[data-act=mute]',layer).innerHTML = icon(c.muted?'bell-off':'bell') + 'звук';
+                if (previousPhoto !== c.photo) {
+                    $('.mob-portrait',layer).outerHTML = avatar(c);
+                    c.history = c.photos = null;
+                    if (layer.classList.contains('zoomed')) preparePortrait(c);
+                }
+            }
+            if (c.tg) {
                 const details = api('/contacts/'+id+'/tg_extra.json?brief=1').catch(() => null);
-                current.loading = details;
+                c.loading = details;
                 const extra = await details;
                 if (token !== revision || !extra?.user_info) return;
                 current.user = extra.user_info;
@@ -121,6 +154,7 @@
     function render(initialTab) {
         const c = current;
         if (!c) return;
+        resetPortrait();
         chosen.clear();
         layer.classList.remove('zoomed','collapsed');
         layer.style.setProperty('--shrink',1);
@@ -148,9 +182,130 @@
     }
     layer.onscroll = () => {
         if ($('form',layer)) return;
-        layer.style.setProperty('--shrink',Math.max(.42,1-layer.scrollTop/160));
+        layer.style.setProperty('--shrink',Math.min(1,Math.max(.42,1-layer.scrollTop/160)));
         layer.classList.toggle('collapsed',layer.scrollTop > 104);
     };
+    // Keep the portrait mounted throughout the pull. Only the two neighbouring
+    // photos need to be fetched for an interactive horizontal transition.
+    let pull, photoIndex = 0;
+    function resetPortrait() {
+        pull = null;
+        photoIndex = 0;
+        layer.classList.remove('zoomed','dragging-portrait');
+    }
+    function avatarHistory(c) {
+        if (c.site || (!c.own && c.service !== 'Telegram')) return null;
+        if (!c.history) {
+            const path = c.own ? '/telegram/profile' : '/contacts/'+c.id;
+            c.history = api(path+'/avatars.json').catch(() => { c.history = null; return null; });
+        }
+        return c.history;
+    }
+    function showPortrait(c, index) {
+        const button = $('.mob-portrait',layer);
+        const photos = c.photos || [c.photo];
+        photoIndex = Math.max(0, Math.min(photos.length-1, index));
+        button.style.removeProperty('--slide');
+        const first = $('img',button);
+        if (!first) return;
+        first.dataset.index = 0;
+        for (let i=photoIndex-1; i<=photoIndex+1; i++) {
+            if (!photos[i] || $('img[data-index="'+i+'"]',button)) continue;
+            const img = new Image();
+            img.alt = '';
+            img.draggable = false;
+            img.dataset.index = i;
+            img.style.setProperty('--position',i-photoIndex);
+            img.onerror = () => {
+                if (!img.isConnected) return;
+                img.remove();
+                if (photoIndex !== i) return;
+                showPortrait(c,0);
+                toast('Не удалось загрузить фото');
+            };
+            img.src = photos[i];
+            button.append(img);
+        }
+        for (const img of all('img',button)) img.style.setProperty('--position',img.dataset.index-photoIndex);
+        let bars = $('.mob-portrait-bars',button);
+        if (!bars && photos.length > 1) {
+            bars = document.createElement('span');
+            bars.className = 'mob-portrait-bars';
+            bars.innerHTML = '<i></i>'.repeat(photos.length);
+            button.append(bars);
+        }
+        if (bars) {
+            all('i',bars).forEach((bar,i) => bar.classList.toggle('active',i===photoIndex));
+            button.setAttribute('aria-label','Фото профиля '+(photoIndex+1)+' из '+photos.length);
+        }
+    }
+    async function preparePortrait(c) {
+        if (c.photos) return showPortrait(c,photoIndex);
+        const data = await avatarHistory(c);
+        if (c !== current || !data?.items?.length || !layer.classList.contains('zoomed')) return;
+        c.photos = [c.photo,...data.items.slice(1).map(item=>item.url).filter(Boolean)];
+        showPortrait(c,photoIndex);
+    }
+    function settlePortrait(open) {
+        const hero = $('.mob-hero',layer);
+        layer.classList.remove('dragging-portrait');
+        layer.classList.toggle('zoomed',open);
+        hero.style.removeProperty('--expand');
+        hero.style.removeProperty('--stretch');
+        if (open) preparePortrait(current);
+        else if (photoIndex) showPortrait(current,0);
+    }
+    layer.addEventListener('touchstart', e => {
+        if (pull || e.touches.length !== 1 || layer.scrollTop > 0 || !current?.photo ||
+            e.target.closest('form,header,.mob-rail,.mob-record,.record-focus,input,textarea,audio')) return;
+        const point = e.touches[0];
+        pull = {x:point.clientX,y:point.clientY,start:e.timeStamp,
+            open:layer.classList.contains('zoomed'),button:e.target.closest('.mob-portrait')};
+    }, {passive:true});
+    layer.addEventListener('touchmove', e => {
+        if (!pull) return;
+        if (e.touches.length !== 1 || !e.cancelable) return finishPull(null);
+        const dx = e.touches[0].clientX-pull.x, dy = e.touches[0].clientY-pull.y;
+        if (!pull.axis) {
+            if (Math.hypot(dx,dy) < 5) return;
+            const horizontal = Math.abs(dx) > Math.abs(dy);
+            if (horizontal ? !(pull.open && pull.button) : !pull.open && dy < 0) {
+                pull = null;
+                return;
+            }
+            pull.axis = horizontal ? 'x' : 'y';
+            layer.classList.add('dragging-portrait');
+            if (!pull.open) avatarHistory(current);
+        }
+        e.preventDefault();
+        if (pull.axis === 'x') {
+            const next = current.photos?.[photoIndex-Math.sign(dx)];
+            pull.button.style.setProperty('--slide',(next ? dx : dx*.18)+'px');
+        } else {
+            const hero = $('.mob-hero',layer);
+            const distance = (pull.open ? 100 : 0) + dy;
+            hero.style.setProperty('--expand',Math.max(0,Math.min(1,distance/100)));
+            hero.style.setProperty('--stretch',Math.min(54,Math.max(0,distance-100)*.3)+'px');
+        }
+    }, {passive:false});
+    function finishPull(e) {
+        const drag = pull;
+        pull = null;
+        if (!drag?.axis) return;
+        if (e?.cancelable) e.preventDefault();
+        layer.classList.remove('dragging-portrait');
+        const point = e?.changedTouches[0];
+        const threshold = point && e.timeStamp-drag.start < 200 ? 22 : 42;
+        if (drag.axis === 'x') {
+            const dx = point ? point.clientX-drag.x : 0;
+            showPortrait(current,photoIndex-(Math.abs(dx) >= threshold ? Math.sign(dx) : 0));
+        } else {
+            const dy = point ? point.clientY-drag.y : 0;
+            settlePortrait(drag.open ? dy > -threshold : dy >= threshold);
+        }
+    }
+    layer.addEventListener('touchend',finishPull,{passive:false});
+    layer.addEventListener('touchcancel',()=>finishPull(null));
     function jump(item) {
         const c = current;
         close();
@@ -195,6 +350,7 @@
         const birthday = u.birthday?.year ? [u.birthday.year,String(u.birthday.month).padStart(2,'0'),String(u.birthday.day).padStart(2,'0')].join('-') : '';
         const field = (name,title,value,type='text') =>
             '<label class="mob-row"><input type="'+type+'" placeholder="'+title+'" aria-label="'+title+'" name="'+name+'" value="'+esc(value)+'" maxlength="128" '+(name==='first_name'?'required':'')+'></label>';
+        resetPortrait();
         layer.classList.remove('zoomed','collapsed');
         layer.style.setProperty('--shrink',1);
         layer.innerHTML = '<form><header>'+key('back','Отмена','close','mob-glass only-icon')+
@@ -305,7 +461,10 @@
                 if (c.own) { await own(); return; }
                 c.name = name;
                 c.private_note = form.elements.note.value;
-                if (form.photo && form.mode !== 'suggest') c.photo = $('.mob-portrait img',form).src;
+                if (form.photo && form.mode !== 'suggest') {
+                    c.photo = $('.mob-portrait img',form).src;
+                    c.photos = c.history = null;
+                }
                 const title = $('#feed-header .fw-semibold');
                 if (title?.firstChild) title.firstChild.textContent = name;
                 render();
@@ -625,6 +784,10 @@
         try {
             const btn = e.target.closest('button');
             if (!btn) return;
+            if (current?.summary && ['edit','mute','more'].includes(btn.dataset.act)) {
+                await current.summary;
+                if (!btn.isConnected) return;
+            }
             if (btn.dataset.tab) { switchTab(btn.dataset.tab); return; }
             if (btn.hasAttribute('data-item')) { await openItem(btn); return; }
             const nav = $('.mob-rail nav',layer);
@@ -647,13 +810,15 @@
             case 'zoom':
                 if ($('form',layer)) { if (current.own) $('[data-act=photo]',layer).click(); break; }
                 if (current.photo) {
-                    const history = current.id && current.service === 'Telegram'
-                        ? api('/contacts/'+current.id+'/avatars.json').catch(() => null) : null;
-                    window.__skillwoodOpenAvatars([current.photo],btn,history);
+                    if (layer.classList.contains('zoomed') && current.photos?.length > 1) {
+                        const side = e.detail ? e.clientX / layer.clientWidth : .5;
+                        if (side < .4 || side > .6) showPortrait(current,photoIndex+(side < .4 ? -1 : 1));
+                        else window.__skillwoodOpenAvatars(current.photos,btn,null,photoIndex);
+                    } else window.__skillwoodOpenAvatars([current.photo],btn,avatarHistory(current));
                     break;
                 }
                 layer.scrollTop = 0;
-                layer.classList.toggle('zoomed');
+                settlePortrait(!layer.classList.contains('zoomed'));
                 break;
             case 'suggest': case 'photo': {
                 const upload = $('input[type=file]',layer);
