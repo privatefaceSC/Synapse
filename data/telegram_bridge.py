@@ -107,6 +107,7 @@ _LIVE_SYNC_PROBE_INTERVAL = 5 * 60
 _RECENTLY_ACTIVE_WINDOW = 15 * 60
 _FILTER_REFRESH_INTERVAL = 15 * 60
 _DEFAULT_MEDIA_MAX_MB = 20
+_DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS = 3 * 60
 _DEFAULT_MEDIA_STORE_MAX_MB = 450
 _DEFAULT_MEDIA_CACHE_TARGET_MB = 350
 _DEFAULT_MEDIA_CLEANUP_INTERVAL_SECONDS = 30 * 60
@@ -552,9 +553,34 @@ def _media_store_has_capacity(incoming_size=0):
 
 def _background_media_allowed(msg, kind):
     """Keep automatic downloads out of the upload reserve without blocking Telethon."""
-    if kind not in _REMOTE_ATTACHMENT_KINDS or not storage_budget.account_quota():
-        return True
     if getattr(getattr(msg, "media", None), "ttl_seconds", None):
+        return True
+    if kind in ("video", "video_note"):
+        try:
+            limit = max(1, int(os.environ.get(
+                "TELEGRAM_AUTO_VIDEO_MAX_SECONDS",
+                str(_DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS))))
+        except ValueError:
+            limit = _DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS
+        file_obj = getattr(msg, "file", None)
+        durations = [getattr(file_obj, "duration", None)]
+        durations.extend(getattr(attribute, "duration", None)
+                         for attribute in (getattr(
+                             getattr(msg, "document", None), "attributes", None) or []))
+        known_duration = False
+        for duration in durations:
+            try:
+                seconds = float(duration)
+                if not math.isfinite(seconds) or seconds <= 0:
+                    continue
+                known_duration = True
+                if seconds > limit:
+                    return False
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if not known_duration:
+            return False
+    if kind not in _REMOTE_ATTACHMENT_KINDS or not storage_budget.account_quota():
         return True
     target = _media_cache_target_bytes()
     size = getattr(getattr(msg, "file", None), "size", None) or 0
@@ -669,7 +695,9 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
         # Один запрос вместо четырёх запросов на каждую пачку путей:
         # на сетевой SQLite прежний обход мог держать read-lock минуты.
         rows = (
-            db.query(Attachment.stored_path, Attachment.user_id)
+            db.query(Attachment.stored_path, Attachment.user_id,
+                     Attachment.kind, Messages.created_at, Attachment.created_at,
+                     Attachment.id)
             .join(Messages, Messages.id == Attachment.message_id)
             .join(MessengerHandle,
                   MessengerHandle.id == Messages.handle_id)
@@ -707,7 +735,7 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
 
     candidates = []
     connected = {}
-    for stored_path, owner in rows:
+    for stored_path, owner, kind, message_created, attachment_created, attachment_id in rows:
         file_meta = existing_files.get(stored_path)
         if file_meta is None:
             continue
@@ -720,12 +748,18 @@ def _evict_reloadable_telegram_media(bytes_needed, existing_files=None):
             connected[owner] = connected_session(owner)
         if not connected[owner]:
             continue
-        candidates.append((last_access, full_path, expected_size))
+        # Oldest message first, with video before photo across all accounts.
+        # Access time remains a protection for currently viewed files.
+        created = message_created or attachment_created
+        order_time = created.isoformat() if created else ''
+        priority = 0 if kind in ('video', 'video_note') else 1 if kind == 'image' else 2
+        candidates.append((priority, order_time, attachment_id,
+                           last_access, full_path, expected_size))
 
-    candidates.sort(key=lambda item: item[0])
+    candidates.sort()
     freed = 0
     removed = 0
-    for used, full_path, expected_size in candidates:
+    for _priority, _created, _id, used, full_path, expected_size in candidates:
         if not _remove_cold_file(full_path, used, expected_size):
             continue
         freed += max(0, int(expected_size or 0))
@@ -1847,7 +1881,11 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     if preloaded_media is not None:
         kind, data = preloaded_media
     elif download_media and kind != "image" and _background_media_allowed(msg, kind):
-        kind, data = await _download_media_payload(msg, kind, user_id=user_id)
+        loaded_kind, data = await _download_media_payload(msg, kind, user_id=user_id)
+        # If a file exceeds the download limit or Telegram is unavailable,
+        # retain its type so the message still gets a lazy attachment.
+        if loaded_kind is not None:
+            kind = loaded_kind
     if _lifecycle_token(owner) != expected_lifecycle:
         return
 
