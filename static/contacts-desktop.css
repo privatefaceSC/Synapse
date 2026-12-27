@@ -151,43 +151,78 @@
         -webkit-backdrop-filter:blur(22px); backdrop-filter:blur(22px);
     }
     #col-list .search-results .search-result:hover { background:var(--desk-hover) }
-    /* Text-only tabs for services and folders. Keep the folder editor reachable
-       at the trailing edge when the user's folders overflow horizontally. */
-    #messenger-folders, #chat-folder-bar:not([hidden]) {
+    /* The service switcher owns the moving highlight, so replacing its
+       buttons to refresh chat counts doesn't interrupt a slide. */
+    #messenger-folders {
+        position:relative; isolation:isolate; flex:none; gap:2px;
+        margin:0 14px 8px; padding:3px; border-radius:24px;
+        background:var(--desk-input); box-shadow:inset 0 0 0 1px var(--desk-edge);
+        overflow:auto hidden; scrollbar-width:none;
+    }
+    #messenger-folders:empty { display:none }
+    #messenger-folders::before {
+        content:""; position:absolute; top:3px; bottom:3px; left:0; z-index:-1;
+        width:var(--pill-width,0px); transform:translateX(var(--pill-x,0px));
+        background:var(--desk-tab); box-shadow:var(--desk-sheen); border-radius:24px;
+        pointer-events:none;
+    }
+    @media (prefers-reduced-motion:no-preference) {
+        #messenger-folders.sliding::before {
+            transition:transform .245s cubic-bezier(.2,.7,.25,1), width .245s cubic-bezier(.2,.7,.25,1);
+        }
+    }
+    #messenger-folders .mf-btn {
+        display:flex; align-items:center; justify-content:center; gap:5px; flex:1 0 auto;
+        min-height:30px; padding:3px 7px; color:var(--desk-muted); font-size:13px; font-weight:500;
+        background:transparent; border:0; border-radius:24px; box-shadow:none; transform:none;
+    }
+    #messenger-folders .mf-btn:not(.active):hover { background:var(--desk-hover); color:var(--desk-ink) }
+    #messenger-folders .mf-btn.active { color:var(--desk-ink); font-weight:600 }
+    #messenger-folders .mf-btn.drag-over { box-shadow:inset 0 0 0 2px var(--desk-blue) }
+    #messenger-folders .mf-count {
+        display:inline-grid; place-items:center; min-width:17px; height:17px; margin:0; padding:0 4px;
+        background:color-mix(in srgb,currentColor 13%,transparent); border-radius:10px; opacity:1;
+        font-size:11px; font-weight:500; line-height:1;
+    }
+    @container (max-width:380px) {
+        #messenger-folders { margin-inline:9px; gap:1px }
+        #messenger-folders .mf-btn { font-size:12.5px; padding-inline:4px; gap:3px }
+    }
+    @container (max-width:300px) {
+        #messenger-folders { margin-inline:6px; gap:0 }
+        #messenger-folders .mf-btn { padding-inline:2px; font-size:12px; gap:2px }
+        #messenger-folders .mf-count { min-width:15px; height:15px; padding-inline:3px; font-size:10px }
+    }
+
+    /* Folders inside a service stay text-only with an underline. */
+    #chat-folder-bar:not([hidden]) {
         position:relative; flex:none; flex-direction:row; width:auto; align-items:center;
         padding:0; margin:0 12px; gap:4px; background:none; box-shadow:none;
         border:0; border-radius:0; overflow:auto hidden; scrollbar-width:none;
     }
-    #messenger-folders:empty { display:none }
     #messenger-folders::-webkit-scrollbar,#chat-folder-bar::-webkit-scrollbar { display:none }
     #col-list .chat-list-stage { flex-direction:column; gap:0 }
-    #messenger-folders .mf-btn, #chat-folder-bar .cf-btn {
+    #chat-folder-bar .cf-btn {
         display:flex; align-items:center; justify-content:center; flex:0 0 auto; width:auto;
         min-height:36px; margin:0; padding:0 9px; color:var(--desk-muted); font:inherit;
         font-size:14px; font-weight:500; line-height:1.2; white-space:nowrap; position:relative;
         background:none; box-shadow:none; border:none; border-radius:0; transform:none;
     }
-    #messenger-folders .mf-btn { flex:1 0 auto; padding:0 5px }
-    #messenger-folders .mf-btn:hover,#chat-folder-bar .cf-btn:hover { color:var(--desk-ink) }
-    #messenger-folders .mf-btn.active,#chat-folder-bar .cf-btn.active { color:var(--desk-blue) }
-    #messenger-folders .mf-btn.active::after,#chat-folder-bar .cf-btn.active::after {
+    #chat-folder-bar .cf-btn:hover { color:var(--desk-ink) }
+    #chat-folder-bar .cf-btn.active { color:var(--desk-blue) }
+    #chat-folder-bar .cf-btn.active::after {
         content:""; position:absolute; bottom:0; left:8px; right:8px; height:3px;
         background:currentColor; border-radius:3px 3px 0 0;
     }
-    #messenger-folders .mf-btn.drag-over { box-shadow:inset 2px 0 var(--desk-blue) }
     #chat-folder-bar:not([hidden]) { font-size:13px; scroll-padding-inline-end:39px }
     #chat-folder-bar .cf-btn .cf-label { font:inherit; width:auto; padding:0; max-width:160px }
-    #messenger-folders .mf-count,#chat-folder-bar .cf-divider,
+    #chat-folder-bar .cf-divider,
     #chat-folder-bar .cf-btn:not(.manage) > :not(.cf-label),#chat-folder-bar .manage > :not(:first-child) { display:none }
     #chat-folder-bar .cf-btn.manage {
         position:sticky; right:0; margin-left:auto; background:var(--desk-sidebar);
         box-shadow:-8px 0 6px var(--desk-sidebar); width:36px;
     }
     #chat-folder-bar .manage svg { width:18px; height:18px }
-    @container (max-width:320px) {
-        #messenger-folders { margin-inline:7px; gap:0 }
-        #messenger-folders .mf-btn { font-size:13px; padding-inline:3px }
-    }
 
     /* Keep a row's position stable when the pointer or a badge comes and goes. */
     #col-list #contact-list {

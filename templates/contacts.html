@@ -10517,7 +10517,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     function orderMessengers(msgrs) {
         const known = new Set(msgrs);
         const saved = savedFolderOrder().filter(m => known.has(m));
-        if (!saved.length && window.mobileChats?.active()) {
+        if (!saved.length) {
             saved.push(...['Synapse','Telegram','MAX'].filter(m => known.has(m)));
         }
         const rest = msgrs.filter(m => !saved.includes(m));

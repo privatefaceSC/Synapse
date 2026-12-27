@@ -6,8 +6,29 @@
     const list = $('#contact-list'), rail = $('#chat-folder-bar'), column = $('#col-list');
     if (!list) return;
     const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const services = $('#messenger-folders');
+    let lastService;
+    function positionPill(resizing) {
+        const selected = $('.mf-btn.active', services);
+        if (mobile.active() || !selected?.offsetWidth) {
+            lastService = undefined;
+            services.classList.remove('sliding');
+            return;
+        }
+        const service = selected.dataset.folder;
+        if (resizing || service !== lastService) {
+            services.classList.toggle('sliding', !resizing && lastService !== undefined);
+        }
+        lastService = service;
+        services.style.setProperty('--pill-x', selected.offsetLeft + 'px');
+        services.style.setProperty('--pill-width', selected.offsetWidth + 'px');
+    }
+    // Both polling and drag-and-drop rebuild the service buttons. The rail
+    // itself stays mounted, including when the user resizes the left pane.
+    new MutationObserver(() => positionPill(false)).observe(services, {childList:true});
+    new ResizeObserver(() => positionPill(true)).observe(services);
     // Wheel users need access to the offscreen tabs as well as trackpad users.
-    for (const strip of [rail, $('#messenger-folders'), $('.mob-story-track')]) {
+    for (const strip of [rail, services, $('.mob-story-track')]) {
         strip?.addEventListener('wheel', event => {
             if (mobile.active() || event.ctrlKey || event.shiftKey || event.deltaX ||
                 !event.deltaY || strip.scrollWidth <= strip.clientWidth) return;
@@ -41,7 +62,12 @@
     }
 
     mobile.switchFolder = (button, choose) => {
-        if (!mobile.active()) return choose();
+        if (!mobile.active()) {
+            const refocus = button.parentElement === services && document.activeElement === button;
+            choose();
+            if (refocus) $('.mf-btn.active', services)?.focus({preventScroll:true});
+            return;
+        }
         const bar = button.parentElement, old = $('.active', bar);
         if (old === button) return;
         incoming?.cancel();
@@ -78,7 +104,7 @@
         };
     };
 
-    for (const bar of [rail, $('#messenger-folders')]) {
+    for (const bar of [rail, services]) {
         let start, moved;
         bar.addEventListener('pointerdown', e => {
             start = e.clientX;
