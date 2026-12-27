@@ -1,0 +1,87 @@
+(() => {
+    'use strict';
+    const mobile = window.mobileChats;
+    const { $, all, api, active, esc } = mobile;
+    const column = $('#col-list');
+    const list = $('#contact-list');
+    const row = $('#mob-archive');
+    if (row) {
+        // Fetch only when the row is revealed. Normal list updates also
+        // cover archive actions from the context menu and multiple selection.
+        const names = $('.archive-names', row);
+        const count = $('.archive-count', row);
+        let expanded = false, loading = false, dirty = false;
+        async function refresh() {
+            if (!expanded || !active() || document.hidden) return;
+            if (loading) { dirty = true; return; }
+            loading = true;
+            try {
+                const { contacts } = await api('/contacts.json?archived=1');
+                names.textContent = contacts.slice(0, 8).map(c => c.display_name).join(', ') || 'В архиве пока пусто';
+                count.textContent = contacts.length;
+                count.hidden = false;
+            } catch {
+                names.textContent = 'Открыть архив';
+                count.hidden = true;
+            } finally {
+                loading = false;
+                if (dirty) { dirty = false; refresh(); }
+            }
+        }
+        function sync() {
+            const visible = column.matches('.mob-expanded:not(.mob-editing,.mob-searching,.d-none)');
+            if (visible === expanded) return;
+            expanded = visible;
+            refresh();
+        }
+        new MutationObserver(sync).observe(column, {attributeFilter:['class']});
+        new MutationObserver(refresh).observe(list, {childList:true});
+        window.addEventListener('pageshow', refresh);
+        document.addEventListener('visibilitychange', refresh);
+        sync();
+        return;
+    }
+
+    const input = $('#contact-search-input');
+    const close = $('#archive-search-close');
+    if (!close) return;
+    const originalPlaceholder = input.placeholder;
+    const viewport = matchMedia('(max-width:767.98px)');
+    function resize() {
+        if (!active()) mobile.hideSearch();
+        input.placeholder = active() ? 'Поиск' : originalPlaceholder;
+    }
+    // Safari keeps the layout viewport tall while the keyboard is visible.
+    function fitResults() {
+        if (window.visualViewport && column.classList.contains('mob-searching')) {
+            column.style.setProperty('--archive-height', window.visualViewport.height + 'px');
+        }
+    }
+    resize();
+    viewport.addEventListener('change', resize);
+    window.visualViewport?.addEventListener('resize', fitResults);
+    input.addEventListener('focus', () => {
+        if (!active()) return;
+        column.classList.remove('mob-fold-search');
+        column.classList.add('mob-searching');
+        fitResults();
+    });
+    close.addEventListener('click', mobile.hideSearch);
+    input.addEventListener('keydown', event => {
+        if (active() && event.key === 'Escape') mobile.hideSearch();
+    });
+
+    // Include name-only hits alongside message snippets, even if a chat
+    // has no messages. Use the same result click handler and SPA history.
+    mobile.archiveNameResults = q => {
+        if (!active()) return '';
+        const hits = [];
+        for (const chat of all('.contact-row-wrap[data-archived="1"]', list)) {
+            const name = $('.name', chat)?.firstChild?.textContent.trim();
+            if (!name || !name.toLowerCase().includes(q)) continue;
+            hits.push('<button type="button" class="search-result" data-contact-id="' +
+                esc(chat.dataset.contactId) + '"><span class="sr-name">' + esc(name) + '</span></button>');
+        }
+        return hits.length ? '<div class="archive-divider">Чаты</div>' + hits.join('') : '';
+    };
+})();

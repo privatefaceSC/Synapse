@@ -1,0 +1,69 @@
+#story-viewer[open] {
+    display:flex; flex-direction:column; position:fixed; inset:0; margin:0;
+    width:100%; height:100dvh; max-width:none; max-height:none; overflow:hidden;
+    border:0; padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px);
+    background:black; color:white; overscroll-behavior:none;
+    -webkit-user-select:none; user-select:none; -webkit-touch-callout:none;
+}
+#story-viewer::backdrop { background:#000 }
+#story-viewer [hidden] { display:none!important }
+#story-viewer button {
+    display:inline-flex; align-items:center; justify-content:center; gap:6px; cursor:pointer;
+    border:0; padding:0; background:none; color:inherit; font:inherit; min-width:44px; min-height:44px;
+}
+#story-viewer button:active, #story-viewer button:disabled { opacity:.62 }
+#story-viewer .ui-icon { width:26px; height:26px; stroke-width:1.55 }
+.sv-stage {
+    flex:1; min-height:0; position:relative; border-radius:12px; overflow:hidden;
+    background:linear-gradient(145deg,#2c2634,#11121e 64%,#171c27); isolation:isolate;
+}
+.sv-stage, .sv-actions { touch-action:none }
+.sv-media, .sv-media > * { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; object-fit:contain }
+.sv-pending { opacity:0 }
+.sv-preview { filter:blur(12px); transform:scale(1.05) }
+.sv-top, .sv-bottom { position:absolute; left:0; right:0; text-shadow:0 1px 5px #0007 }
+.sv-top { top:0; padding:8px 4px 38px; background:linear-gradient(#0009,transparent) }
+.sv-bars { display:flex; gap:3px; margin:0 4px 3px }
+.sv-bars div { flex:1; height:2px; background:#fff7; border-radius:2px; overflow:hidden }
+.sv-bars i { display:block; height:100%; background:#fff; transform-origin:left; transform:scaleX(0) }
+.sv-row, .sv-actions, .sv-views { display:flex; align-items:center }
+.sv-avatar {
+    display:grid; place-items:center; overflow:hidden; position:relative; margin:0 10px 0 8px;
+    background:linear-gradient(145deg,#729df1,#6a4ed2); width:32px; height:32px; border-radius:50%;
+}
+.sv-avatar img { position:absolute; width:100%; height:100%; object-fit:cover }
+.sv-meta { min-width:0; flex:1; font-size:11px; line-height:1.25 }
+.sv-meta strong, .sv-source { font-size:14px; font-weight:550 }
+.sv-meta strong, .sv-meta b, .sv-source { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; display:block }
+.sv-meta div, .sv-from { display:flex; align-items:center; min-width:0; gap:4px }
+.sv-meta time { color:#fffc; white-space:nowrap }
+#story-viewer .sv-from svg { width:12px; height:12px }
+#story-viewer .sv-menu svg { border:1.6px solid; border-radius:50%; width:22px; height:22px }
+#story-viewer .sv-close svg { width:32px; height:32px; stroke-width:1.25 }
+.sv-bottom { bottom:0; padding:38px 16px 14px; background:linear-gradient(transparent,#000a); pointer-events:none }
+.sv-caption { white-space:pre-wrap; overflow-wrap:anywhere; font-size:15px; line-height:1.34; max-height:23dvh; overflow:auto; pointer-events:auto }
+.sv-source { margin-top:7px; width:fit-content; max-width:100%; border-radius:12px; padding:3px 8px; background:#262626de }
+.sv-source:empty, .sv-caption:empty { display:none }
+.sv-actions { gap:3px; padding:6px 12px 8px 18px; font-size:15px; justify-content:flex-end }
+.sv-views { gap:6px; margin-right:auto }
+#story-viewer .sv-sound { font-size:13px }
+#story-viewer .sv-heart[aria-pressed=true] svg { color:#ff385b; fill:currentColor }
+.sv-options {
+    position:absolute; right:12px; top:55px; border-radius:16px; overflow:hidden; min-width:178px;
+    background:#242428eb; box-shadow:inset 0 0 0 1px #ffffff20,0 6px 30px #0005;
+    -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px); z-index:2;
+}
+#story-viewer .sv-options button { width:100%; justify-content:flex-start; padding:0 15px; gap:12px }
+#story-viewer .sv-options button + button { border-top:1px solid #fff2 }
+#story-viewer .sv-options svg { width:20px; height:20px }
+#story-viewer :is(.sv-spinner,.sv-note,.sv-resume,.sv-retry) {
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); border-radius:24px;
+    background:#19191acc; padding:10px 16px; width:max-content; max-width:90%;
+}
+#story-viewer .sv-resume { border-radius:50%; padding:16px }
+#story-viewer .sv-note { top:74%; font-size:14px }
+#story-viewer .sv-spinner {
+    background:none; padding:0; width:28px; height:28px; border:2px solid #ffffff50; border-top-color:white;
+    animation:sv-spin .85s linear infinite; pointer-events:none;
+}
+@keyframes sv-spin { to { transform:translate(-50%,-50%) rotate(1turn) } }

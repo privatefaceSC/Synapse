@@ -156,6 +156,7 @@
             const records = all();
             list.querySelectorAll('.contact-row-wrap[data-contact-id]')
                 .forEach(function(wrap) {
+                    if (wrap.dataset.outgoingPreview === '1') return;
                     const contactId = text(wrap.dataset.contactId);
                     const messengers = text(wrap.dataset.messengers)
                         .split(',').map(value => value.trim()).filter(Boolean);

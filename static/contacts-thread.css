@@ -27,7 +27,45 @@
     #feed .pinned-bar .pb-label,#feed .pinned-bar .pb-text { font-size:14px; color:white; letter-spacing:0; text-transform:none; line-height:18px }
     #feed .pinned-bar .pb-text { font-weight:400 }
     #feed > :not(.feed-header,.pinned-bar,#mob-player) { order:3 }
-    #feed > #messages-container { padding:8px 10px 10px; scrollbar-width:none; overscroll-behavior:contain }
+    /* Extend the scrollport behind the controls. Equal padding keeps the first
+       row in place, and scroll-padding reserves the clear area for jumps. */
+    #feed:has(> #messages-container) {
+        position:relative;
+        --chat-head:64px;
+        --chat-inset:calc(var(--chat-head) + var(--chat-pin,0px) + var(--chat-player,0px) + var(--chat-topics,0px));
+    }
+    #feed:has(> .pinned-bar) { --chat-pin:55px }
+    #feed:has(> #mob-player) { --chat-player:49px }
+    #feed:has(> #mob-player):has(> .pinned-bar) { --chat-player:44px }
+    #feed:has(> .topics-pin) { --chat-topics:54px }
+    #feed > .topics-pin { flex:0 0 var(--chat-topics); background:#192534a8; border:0 }
+    #feed .topics-pin .tp-cur-title { color:white }
+    #feed > :is(.pinned-bar,.topics-pin,#mob-player) { position:relative; z-index:9 }
+    #feed > #messages-container {
+        z-index:0; margin-top:calc(-1 * var(--chat-inset));
+        padding:calc(var(--chat-inset) + 8px) 10px 10px; scroll-padding-top:var(--chat-inset);
+        scrollbar-width:none; overscroll-behavior:contain;
+    }
+    /* The sticky origin already includes the scrollport's top padding. */
+    #messages-container .scroll-date-pill { top:8px }
+    /* Two masked backdrops keep the strongest blur at the top. Neither
+       layer filters the controls or intercepts scrolling in the fade. */
+    #feed:has(> #messages-container)::before,
+    #feed:has(> #messages-container)::after {
+        content:""; position:absolute; inset:0 0 auto; height:calc(var(--chat-inset) + 8px);
+        z-index:2; pointer-events:none; background:#02070d59;
+        -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px);
+        -webkit-mask-image:linear-gradient(black 42%,transparent);
+        mask-image:linear-gradient(black 42%,transparent);
+    }
+    #feed:has(> #messages-container)::after {
+        z-index:3; background:#02070d66;
+        -webkit-backdrop-filter:blur(16px); backdrop-filter:blur(16px);
+        -webkit-mask-image:linear-gradient(black 0%,transparent 86%);
+        mask-image:linear-gradient(black 0%,transparent 86%);
+    }
+    #feed:has(> #messages-container) .feed-header-top > :is(button,.feed-back-btn,.flex-fill),
+    #feed:has(> #messages-container) .pinned-bar { background:linear-gradient(145deg,#ffffff12,transparent),#1a2028a8 }
     #feed .bubble-row { max-width:89%; margin-bottom:5px; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none }
     #feed .bubble-row.grouped { margin-top:-2px }
     #feed .bubble-row .source { display:none }
@@ -73,16 +111,72 @@
     }
     .mob-focus-content { position:relative; display:flex; flex-direction:column; gap:9px; align-items:flex-start }
     .mob-focus-content.outgoing { align-items:flex-end }
-    .mobile-focus .bubble { position:relative; max-width:90%; max-height:28dvh; overflow:hidden; font-weight:400 }
+    #feed :is(.media-album,.bubble-row) :is(.text,.text *,img),#feed .media-album {
+        -webkit-user-select:none; user-select:none; -webkit-touch-callout:none; -webkit-user-drag:none;
+    }
+    .mobile-focus .mob-preview {
+        position:relative; max-width:96%; max-height:52dvh; overflow:auto; overscroll-behavior:contain;
+        -webkit-overflow-scrolling:touch; font-weight:400; -webkit-user-select:none; user-select:none;
+    }
+    .mobile-focus .mob-preview > .text,.mobile-focus .mob-preview > .text * {
+        -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; cursor:text;
+    }
+    .mobile-focus .mob-preview > .text { color:#fff; background:transparent!important; box-shadow:none; padding:0 }
+    .mobile-focus .mob-preview .reply-quote { background:#0003; color:#fff; border-color:white }
+    .mobile-focus .mob-preview > .media-img { max-height:32dvh; object-fit:contain; max-width:100% }
+    .mobile-focus .mob-preview:has(.media-album-grid) { width:96% }
+    .mobile-focus .media-album-grid.album-count-3 > :first-child { grid-row:1 / span 2 }
+    .mobile-focus .mob-fragment:not([hidden]) {
+        display:flex; background:#263c49f7; border-radius:24px; box-shadow:var(--edge),0 6px 16px #0003;
+    }
+    .mobile-focus .mob-fragment button {
+        color:#fff; width:auto; padding:0 14px; min-height:44px; font-size:15px; border-radius:24px;
+        -webkit-user-select:none; user-select:none;
+    }
+    .mobile-focus .mob-fragment button + button { border-left:1px solid #fff3 }
     .mobile-focus .menu-reactions,.mob-menu-actions {
         width:min(240px,90%); padding:7px; border-radius:25px; box-shadow:var(--edge),0 8px 24px #0002;
         background:linear-gradient(145deg,#2c3b40f5,#25292dec); display:flex; flex-direction:column;
     }
-    .mobile-focus .menu-reactions { width:min(100%,400px); gap:1px; align-self:center; justify-content:space-between; padding:5px; background:linear-gradient(105deg,#23353bcf,#005469d9); flex-direction:row; overflow:hidden }
-    .mobile-focus .menu-reactions.expanded { flex-wrap:wrap }
-    .mobile-focus .menu-reactions:not(.expanded) .rp-emoji:nth-child(n+8) { display:none }
-    .mobile-focus .menu-reactions button { font-size:clamp(20px,6.6vw,27px); display:grid; place-items:center; padding:0; width:12%; height:36px; border-radius:24px; color:white }
-    .mobile-focus .menu-reactions button:last-child { background:#ffffff30; font-size:16px; transform:rotate(90deg) }
+    .mobile-focus .menu-reactions {
+        width:min(100%,400px); height:50px; align-self:center; justify-content:center;
+        background:linear-gradient(105deg,#23353bf5,#005469f5); padding:5px;
+        overflow:hidden; font-size:14px; text-align:center; color:#d5edf4;
+    }
+    .mobile-focus .rp-header { display:flex; gap:4px; flex:0 0 40px; align-items:center }
+    .mobile-focus .rp-quick { display:flex; justify-content:space-evenly; flex:1; min-width:0 }
+    .mobile-focus .menu-reactions button {
+        display:grid; place-items:center; padding:0; height:40px; border-radius:24px; color:white;
+    }
+    .mobile-focus .menu-reactions .rp-emoji {
+        min-width:0; max-width:48px; font-size:clamp(22px,6.6vw,27px); padding:0; border-radius:24px;
+    }
+    body .mobile-focus .menu-reactions .rp-emoji.mine {
+        background:#65baff56; box-shadow:inset 0 0 0 1px #bde0ff99;
+    }
+    .mobile-focus .menu-reactions .rp-toggle { width:38px; height:38px; background:#ffffff30; transform:rotate(90deg) }
+    .mobile-focus .menu-reactions input {
+        display:none; flex:1; min-width:0; border:none; background:#08142459; border-radius:20px;
+        color:white; padding:6px 12px; font-size:16px; color-scheme:dark;
+    }
+    .mobile-focus .menu-reactions input::placeholder { color:#c0d8dd }
+    .mobile-focus .rp-scroll {
+        display:grid; grid-template-columns:repeat(auto-fit,minmax(40px,1fr)); align-content:start;
+        overflow:auto; min-height:0; flex:1; overscroll-behavior:contain;
+    }
+    .mobile-focus .rp-scroll strong { grid-column:1/-1; text-align:left; font-size:13px; padding:9px 10px 3px }
+    .mobile-focus .rp-scroll:empty { display:none }
+    .mobile-focus .rp-open { margin-top:calc(var(--rp-top) + max(12px,env(safe-area-inset-top)))!important }
+    .mobile-focus .rp-open .menu-reactions { height:min(440px,var(--rp-height) * .58); justify-content:flex-start }
+    .mobile-focus .rp-open .mob-preview { max-height:calc(var(--rp-height) * .32); min-height:0 }
+    .mobile-focus .rp-open .menu-reactions input { display:block }
+    .mobile-focus .rp-open .rp-toggle { transform:rotate(-90deg) }
+    .mobile-focus .rp-open :is(.rp-quick,.mob-menu-actions,.mob-fragment) { display:none!important }
+    @media (prefers-reduced-motion:no-preference) {
+        .mobile-focus .mob-focus-content { transition:margin-top .21s ease }
+        .mobile-focus .menu-reactions { transition:height .21s ease }
+        .mobile-focus .menu-reactions .rp-toggle { transition:transform .21s ease }
+    }
     .mobile-focus .mob-menu-actions button { padding:10px 13px; min-height:43px; gap:14px; font-size:16px; color:white; border-radius:19px; text-align:left; white-space:normal; overflow-wrap:anywhere; display:flex; align-items:center }
     .mobile-focus .mob-menu-actions button:hover,.mobile-focus .menu-reactions button:hover { background:#ffffff14 }
     .mobile-focus .mob-menu-actions button.danger { color:#ff534d; order:4 }

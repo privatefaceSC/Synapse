@@ -66,6 +66,7 @@ class Messages(SqlAlchemyBase):
     # говорит, есть ли у поста привязанное обсуждение, replies — счётчик.
     tg_comments_available = sqlalchemy.Column(sqlalchemy.Boolean, nullable=True)
     tg_reply_count = sqlalchemy.Column(sqlalchemy.Integer, nullable=True)
+    tg_views = sqlalchemy.Column(sqlalchemy.Integer, nullable=True)
     # Когда собеседник в Telegram прочитал это исходящее сообщение (приходит
     # из UpdateReadHistoryOutbox). NULL = ещё не прочитано (одна галочка
     # в UI). Не NULL = прочитано (двойная галочка).
@@ -81,6 +82,7 @@ class Messages(SqlAlchemyBase):
     # id сообщения (в этой же таблице), на которое это — ответ (reply).
     reply_to_message_id = sqlalchemy.Column(
         sqlalchemy.Integer, sqlalchemy.ForeignKey("messages.id"), nullable=True)
+    reply_excerpt = sqlalchemy.Column(EncryptedText(), nullable=True)
     # Для пересланных (forward) сообщений из Telegram: имя оригинального
     # автора (как Telegram отдаёт в `Message.fwd_from`) и его telegram-chat_id.
     # chat_id используем чтобы при клике на «Переслано от …» в UI перейти к

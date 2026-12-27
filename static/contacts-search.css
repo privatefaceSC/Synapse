@@ -1,0 +1,75 @@
+@media (max-width:767.98px) {
+    #col-list:has(#mob-head) .contact-search {
+        height:54px; margin:0; top:0; z-index:20;
+        transition:margin .21s ease, opacity .17s ease, top .22s ease;
+    }
+    #col-list:has(#mob-head) .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
+    #col-list:has(#mob-head) .contact-search input {
+        height:44px; padding:0 38px; text-align:center; font-size:16px;
+        border:none; background:color-mix(in srgb,var(--ink) 9%,var(--card));
+        color:var(--ink); box-shadow:none;
+    }
+    #col-list:has(#mob-head) .contact-search input::placeholder { color:var(--dim); opacity:1 }
+    #col-list:has(#mob-head) .search-icon {
+        top:24px; left:calc(50% - 46px); color:var(--dim); opacity:1; transition:left .22s ease;
+    }
+    #col-list:has(#mob-head):is(.mob-editing,.mob-searching) .search-icon { left:24px }
+    #col-list:has(#mob-head):is(.mob-editing,.mob-searching) .contact-search input { text-align:left }
+    #col-list:has(#mob-head).mob-fold-search:not(.mob-searching,.mob-editing) .contact-search {
+        margin-top:-54px; opacity:0; visibility:hidden; pointer-events:none;
+        transition:margin .21s ease, opacity .17s ease, visibility 0s .21s;
+    }
+    /* Keep the same list viewport behind the panel so closing or returning
+       from a result does not clamp its scroll position, even at the end. */
+    #col-list:has(#mob-head).mob-searching :is(#mob-head,#messenger-folders,.chat-list-stage,#mob-tabs) {
+        visibility:hidden; pointer-events:none; opacity:0;
+    }
+    #col-list:has(#mob-head).mob-searching #mob-stories:not([hidden]) { display:block; visibility:hidden }
+    #col-list:has(#mob-head).mob-searching #mob-archive { display:flex; visibility:hidden }
+    #col-list:has(#mob-head).mob-searching .contact-search {
+        z-index:65; top:calc(var(--search-pan,0px) - var(--search-rise,56px));
+    }
+    #col-list:has(#mob-head) #contact-search-input::-webkit-search-cancel-button,
+    #col-list:has(#mob-head) #contact-search-input::-webkit-search-decoration { display:none }
+    #col-list.mob-searching #mob-search-close {
+        display:grid; place-items:center; position:absolute; right:12px; top:2px;
+        height:44px; width:44px; color:var(--dim);
+    }
+    #mob-search-close svg { height:21px; width:21px }
+    #mob-search-panel { display:none }
+    #col-list.mob-searching #mob-search-panel {
+        display:block; position:absolute; left:0; right:0; top:100%;
+        background:var(--paper); overflow:auto; overscroll-behavior:contain;
+        padding-bottom:var(--safe); animation:search-enter .22s ease;
+    }
+    #mob-search-chats { display:block }
+    #mob-search-chats > div,#mob-search-panel #search-results:has(.search-result[data-message-id])::before {
+        display:block; background:var(--card); padding:7px 16px; color:var(--dim); font-size:14px; font-weight:600;
+    }
+    #mob-search-panel #search-results:has(.search-result[data-message-id])::before { content:"Сообщения" }
+    #mob-search-chats button,#mob-search-panel .search-result {
+        width:100%; text-align:left; padding:11px 16px; border-bottom:.5px solid var(--rule);
+    }
+    #mob-search-chats button { display:flex; align-items:center; gap:12px }
+    #mob-search-chats button:active,#mob-search-panel .search-result:active { background:var(--card) }
+    #mob-search-chats .avatar {
+        display:grid; place-items:center; width:46px; height:46px; flex:none;
+        color:white; font-size:18px; font-weight:600; border-radius:50%; overflow:hidden;
+    }
+    #mob-search-chats button > span:last-child { min-width:0 }
+    #mob-search-chats :is(strong,small) { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+    #mob-search-chats strong,#mob-search-panel .sr-name { font-size:16px; color:var(--ink); font-weight:600 }
+    #mob-search-chats small,#mob-search-panel .sr-snippet { font-size:15px; color:var(--dim); margin-top:3px }
+    #mob-search-panel #search-results {
+        position:static; background:none; border:none; box-shadow:none; border-radius:0;
+        overflow:visible; max-height:none;
+    }
+    #mob-search-panel:has(#mob-search-chats:empty):has(#search-results:not(.open))::after {
+        content:"Поиск…"; display:block; padding:24px; text-align:center; color:var(--dim);
+    }
+    #mob-search-panel .sr-snippet mark { background:#ffc34a55 }
+    @keyframes search-enter { from { opacity:0; transform:translateY(12px) } }
+}
+@media (max-width:767.98px) and (prefers-reduced-motion:reduce) {
+    #col-list:has(#mob-head) :is(.contact-search,.search-icon,#mob-search-panel) { transition:none!important; animation:none!important }
+}

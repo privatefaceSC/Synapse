@@ -527,6 +527,7 @@
         margin-top: 1px;
     }
     .contact-row .list-tg-tick.read { color: #3b82f6; }
+    .contact-row .list-tg-tick.failed { color: #dc3545; font-weight: 600; }
     .contact-preview-content.has-local-draft .list-tg-tick { display: none; }
     .contact-row .preview.draft-preview { color: #ef4444; }
     [data-bs-theme="dark"] .contact-row .preview.draft-preview {
@@ -1546,6 +1547,14 @@
         background: rgba(15,23,42,.06);
         transition: transform 0.18s ease, box-shadow 0.18s ease;
     }
+    .bubble .media-img[data-restore-url] {
+        width: min(420px, 70vw);
+        aspect-ratio: auto 4 / 3;
+        background: rgba(119,144,165,.16);
+    }
+    .bubble .media-img[data-restore-url][width] {
+        aspect-ratio: var(--photo-ratio);
+    }
     .bubble .media-img:hover {
         transform: scale(1.015);
         box-shadow: 0 6px 18px rgba(16,24,40,.18);
@@ -1919,6 +1928,7 @@
         border: 0 !important; border-radius: 0 !important;
         background: #111827 !important; box-shadow: none !important;
     }
+    .media-album-grid .bubble .media-img[data-restore-url],
     .media-album-grid .media-img,
     .media-album-grid .media-video-wrap,
     .media-album-grid .media-remote-wrap {
@@ -2103,6 +2113,10 @@
         background: #232831; border-color: #2a2f3a; color: #e5e7eb;
     }
     .fwd-list { max-height: 320px; overflow-y: auto; padding: 2px 0; }
+    button.fwd-row {
+        width: 100%; background: transparent; border: 0; text-align: left;
+        color: inherit;
+    }
     .fwd-row {
         display: flex; align-items: center; gap: 10px;
         padding: 9px 11px; border-radius: 10px; cursor: pointer;
@@ -2323,129 +2337,6 @@
     [data-bs-theme="dark"] .composer .voice-btn {
         background: #232831; border-color: #2f3540;
     }
-    /* Запись голосового — пульсирующая красная кнопка. */
-    .composer .voice-btn.recording {
-        background: #ef4444; color: #fff; border-color: #ef4444;
-        animation: voice-rec-pulse 1s ease-in-out infinite;
-    }
-    .composer .voice-btn.video-note-mode {
-        background: #eef6ff; border-color: #93c5fd; color: #2563eb;
-    }
-    [data-bs-theme="dark"] .composer .voice-btn.video-note-mode {
-        background: #1c2c44; border-color: #315078; color: #93c5fd;
-    }
-    .composer.voice-active {
-        flex-wrap: wrap;
-    }
-    .voice-rec-panel {
-        flex: 1 0 100%;
-        display: flex; align-items: center; gap: 10px;
-        min-width: 0;
-        padding: 8px 10px;
-        background: #eef4ff;
-        border: 1px solid #c7defe;
-        border-radius: 13px;
-        color: #1f2733;
-    }
-    .voice-rec-dot {
-        width: 8px; height: 8px; border-radius: 50%;
-        background: #ef4444; flex: 0 0 auto;
-        box-shadow: 0 0 0 4px rgba(239,68,68,.12);
-    }
-    .voice-rec-time {
-        flex: 0 0 auto;
-        font-variant-numeric: tabular-nums;
-        font-size: 13px; font-weight: 700;
-    }
-    .voice-rec-hint {
-        flex: 1 1 auto; min-width: 0;
-        color: #64748b; font-size: 12.5px;
-        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-        text-align: center;
-    }
-    .voice-rec-actions {
-        display: inline-flex; align-items: center; gap: 6px;
-        flex: 0 0 auto;
-    }
-    .voice-action {
-        width: 34px; height: 34px; border-radius: 999px;
-        border: 0; display: inline-flex; align-items: center;
-        justify-content: center; cursor: pointer;
-        background: #dbeafe; color: #1d4ed8;
-        font-size: 16px; line-height: 1;
-    }
-    .voice-action:hover { background: #bfdbfe; }
-    .voice-action.danger {
-        background: #fee2e2; color: #b91c1c;
-    }
-    .voice-action.primary {
-        background: #3b82f6; color: #fff;
-    }
-    .voice-preview-audio {
-        flex: 1 1 220px; min-width: 140px; height: 34px;
-    }
-    .voice-trim {
-        flex: 1 1 100%;
-        display: grid;
-        grid-template-columns: 1fr auto;
-        gap: 8px 10px;
-        align-items: center;
-    }
-    .voice-trim-track {
-        position: relative;
-        height: 28px;
-        border-radius: 999px;
-        background: linear-gradient(90deg, rgba(148,163,184,.4) 0 100%);
-        cursor: pointer;
-        touch-action: none;
-    }
-    .voice-trim-track::before {
-        content: "";
-        position: absolute; left: 8px; right: 8px; top: 13px;
-        height: 3px; border-radius: 999px;
-        background: rgba(100,116,139,.5);
-    }
-    .voice-trim-window {
-        position: absolute; top: 9px; height: 11px;
-        border-radius: 999px; background: #60a5fa;
-        box-shadow: 0 0 0 1px rgba(147,197,253,.2);
-    }
-    .voice-trim-handle {
-        position: absolute; top: 3px; width: 12px; height: 22px;
-        border: 0; border-radius: 999px;
-        background: #dbeafe; box-shadow: 0 0 0 2px #3b82f6;
-        transform: translateX(-50%); cursor: ew-resize;
-        touch-action: none;
-    }
-    .voice-trim-label {
-        color: #64748b; font-size: 12px;
-        font-variant-numeric: tabular-nums;
-        white-space: nowrap;
-    }
-    [data-bs-theme="dark"] .voice-rec-panel {
-        background: #172033; border-color: #24354f; color: #e5e7eb;
-    }
-    [data-bs-theme="dark"] .voice-rec-hint,
-    [data-bs-theme="dark"] .voice-trim-label { color: #94a3b8; }
-    [data-bs-theme="dark"] .voice-action {
-        background: #23314a; color: #93c5fd;
-    }
-    [data-bs-theme="dark"] .voice-action.primary {
-        background: #3b82f6; color: #fff;
-    }
-    [data-bs-theme="dark"] .voice-action.danger {
-        background: #3a1f1f; color: #fca5a5;
-    }
-    [data-bs-theme="dark"] .voice-trim-track {
-        background: rgba(15,23,42,.5);
-    }
-    [data-bs-theme="dark"] .voice-trim-track::before {
-        background: rgba(148,163,184,.32);
-    }
-    @keyframes voice-rec-pulse {
-        0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,.5); }
-        50% { box-shadow: 0 0 0 8px rgba(239,68,68,0); }
-    }
     .composer .send-btn {
         flex: 0 0 auto; border: 0; border-radius: 12px; color: #fff;
         background: #3b82f6; font-weight: 600; padding: 10px 14px;
@@ -2608,6 +2499,20 @@
         color: #9aa3b2;
     }
     [data-bs-theme="dark"] .channel-notice .cn-title { color: #e5e7eb; }
+    @media (max-width:767.98px), (pointer:coarse) {
+        #lightbox, #avatar-lightbox {
+            touch-action:none; overscroll-behavior:none;
+            -webkit-touch-callout:none; -webkit-user-select:none; user-select:none;
+        }
+        #lightbox .lb-nav, #avatar-lightbox .al-nav { display:none }
+        #lightbox .lb-close, #avatar-lightbox .al-close {
+            top:calc(10px + env(safe-area-inset-top)); right:12px; z-index:3;
+            width:44px; height:44px; display:grid; place-items:center;
+            border-radius:50%; background:rgba(0,0,0,.4);
+        }
+        #avatar-lightbox img { width:100vw; height:min(100vw,100dvh); max-width:100%; max-height:100% }
+        #avatar-lightbox .al-counter:empty { display:none }
+    }
     .lightbox {
         display: flex; position: fixed; inset: 0; z-index: 1080;
         background: rgba(0, 0, 0, .92); align-items: center; justify-content: center;
@@ -2622,6 +2527,15 @@
         transform: scale(.9); transition: transform 0.22s ease;
     }
     .lightbox.open img { transform: scale(1); }
+    .lightbox img.enlarged { width: 100%; height: 100%; box-shadow: none; }
+    .lightbox .lb-status {
+        position: absolute; bottom: calc(60px + env(safe-area-inset-bottom));
+        background: rgba(0,0,0,.68); color: #fff; padding: 10px 16px;
+        font-size: 14px; border-radius: 20px;
+    }
+    .lb-status progress { display: block; height: 6px; margin: 4px auto; }
+    .lb-status button { color: white; border: 0; background: none; font: inherit; }
+    .lightbox .lb-close, .lightbox .lb-nav { z-index: 1; }
     .lightbox .lb-close {
         position: fixed; top: 16px; right: 22px; color: #fff;
         font-size: 34px; line-height: 1; cursor: pointer; user-select: none;
@@ -4352,8 +4266,21 @@
 </style>
 
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-mobile.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-search.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-ribbon.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-archive.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-compose.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-thread.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-photo.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-voice.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-round.css') }}">
 <link rel="stylesheet" href="{{ url_for('static', filename='contacts-profile.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-forum.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-channel.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-editor.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-attachments.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-selection.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='contacts-story-viewer.css') }}">
 <button type="button" class="contacts-app-menu-btn{% if selected %} chat-open{% endif %}"
         data-contacts-menu-btn aria-label="Меню"
         aria-haspopup="true" aria-expanded="false">
@@ -4520,20 +4447,45 @@
                 </div>
             </div>
             {% endif %}
+            <section id="mob-stories" class="mobile-only" aria-label="Истории Telegram" hidden>
+                <div class="mob-story-track"></div>
+            </section>
             <div class="contact-search has-new-chat">
                 <span class="search-icon">{{ contact_icon('search') }}</span>
                 <input type="search" id="contact-search-input" autocomplete="off"
                        placeholder="Поиск по контактам и сообщениям…">
+                {% if archive_mode %}
+                <span class="mobile-only archive-scope">{{ contact_icon('archive') }}Архив</span>
+                <button type="button" class="mobile-only" id="archive-search-close"
+                        aria-label="Закрыть поиск в архиве">{{ contact_icon('close') }}</button>
+                {% else %}
+                <button type="button" class="mobile-only" id="mob-search-close"
+                        aria-label="Закрыть поиск">{{ contact_icon('close') }}</button>
+                {% endif %}
                 <button type="button" id="new-synapse-chat" class="new-synapse-chat"
                         title="Новый чат Synapse" aria-label="Новый чат Synapse">{{ contact_icon('plus') }}</button>
                 <button type="button" id="enable-notif-btn" class="enable-notif"
                         hidden title="Включить уведомления о новых сообщениях">{{ contact_icon('bell') }}</button>
-                <div class="search-results" id="search-results" role="listbox"></div>
+                {% if not archive_mode %}
+                <div id="mob-search-panel">
+                    <div class="mobile-only" id="mob-search-chats"></div>
+                {% endif %}
+                    <div class="search-results" id="search-results" role="listbox"></div>
+                {% if not archive_mode %}</div>{% endif %}
             </div>
-            <div class="messenger-folders" id="messenger-folders"></div>
+            <div class="messenger-folders" id="messenger-folders" role="group" aria-label="Мессенджеры"></div>
             <div class="chat-list-stage">
             <nav class="chat-folder-rail" id="chat-folder-bar"
                  aria-label="Папки чатов" hidden></nav>
+            {% if not archive_mode %}
+            <a class="mobile-only" id="mob-archive" href="/contacts?archived=1">
+                <span class="archive-symbol">{{ contact_icon('archive') }}</span>
+                <span class="archive-caption"><strong>Архив чатов</strong>
+                    <span class="archive-names">Загрузка…</span>
+                </span>
+                <span class="archive-count" hidden></span>
+            </a>
+            {% endif %}
             <div class="contact-list" id="contact-list"
                  data-active-id="{{ selected.id if selected else '' }}"
                  data-notifications-enabled="{{ '1' if notifications_enabled else '0' }}"
@@ -4581,6 +4533,7 @@
                     {% for c in contacts %}
                     <div class="contact-row-wrap{% if c.pinned_at %} pinned{% endif %}{% if c.activity and c.activity.active %} has-activity{% endif %}"
                          data-contact-id="{{ c.id }}"
+                         data-last-message-id="{{ c.last_message_id or 0 }}"
                          data-messengers="{{ c.messengers|join(',') }}"
                          data-pinned="{{ '1' if c.pinned_at else '0' }}"
                          data-muted="{{ '1' if c.muted else '0' }}"
@@ -4612,9 +4565,15 @@
                                 <div class="d-flex justify-content-between align-items-center">
                                     <div class="preview-line">
                                         <span class="contact-preview-content">
-                                            {% if c.last_outgoing and c.last_tg_read is not none %}
+                                            {% if c.last_outgoing and c.last_delivery_status == 'failed' %}
+                                            <span class="list-tg-tick failed">Не отправлено</span>
+                                            {% elif c.last_outgoing and c.last_delivery_status == 'sending' %}
+                                            <span class="list-tg-tick">Отправка…</span>
+                                            {% elif c.last_outgoing and c.last_tg_read is not none %}
                                             <span class="list-tg-tick{% if c.last_tg_read %} read{% endif %}"
                                                   title="{% if c.last_tg_read %}Прочитано{% else %}Доставлено{% endif %}">{% if c.last_tg_read %}✓✓{% else %}✓{% endif %}</span>
+                                            {% elif c.last_outgoing %}
+                                            <span class="list-tg-tick" title="Отправлено">✓</span>
                                             {% endif %}
                                             <span class="preview">{{ c.last_preview or 'Нет сообщений' }}</span>
                                         </span>
@@ -4673,6 +4632,7 @@
                          id="feed-header" data-contact-id="{{ selected.id }}"
                          data-service="{{ current_messenger or '' }}"
                          data-is-group="{{ '1' if is_group else '' }}"
+                         data-is-forum="{{ '1' if is_forum else '0' }}"
                          data-show-authors="{{ '1' if _show_authors else '' }}"
                          data-chat-type="{{ chat_type or '' }}"
                          data-messengers="{{ (messengers or [])|join(',') }}">
@@ -4736,7 +4696,7 @@
                             {% set msg_key = ('out:' if m.outgoing else 'in:') ~ msg_author %}
                             {% set msg_grouped = msg_ns.prev_key == msg_key %}
                             {% set msg_show_source = _show_authors and not m.outgoing and not msg_grouped %}
-                            {% set msg_is_channel_post = chat_type == 'channel' and not m.outgoing %}
+                            {% set msg_is_channel_post = chat_type == 'channel' %}
                             {% set msg_can_comment = msg_is_channel_post and m.tg_comments_available %}
                             {% set msg_comment_count = m.tg_reply_count or 0 %}
                             <div class="bubble-row{% if m.outgoing %} outgoing{% else %} incoming{% endif %}{% if msg_is_channel_post %} channel-post{% endif %}{% if m.pinned_at %} pinned{% endif %}{% if msg_grouped %} grouped{% endif %}{% if m.delivery_status == 'failed' %} delivery-failed{% elif m.delivery_status and m.delivery_status != 'sent' %} pending{% endif %}"
@@ -4800,7 +4760,15 @@
                                     {% endif %}
                                     {% for a in m.media %}
                                         {% set media_availability = a.availability|default('local', true) %}
-                                        {% if media_availability != 'local' %}
+                                        {% if a.preview_url %}
+                                        <img class="media-img" src="{{ a.preview_url }}"
+                                             data-restore-url="/attachments/{{ a.id }}/restore"
+                                             {% if a.photo_width and a.photo_height %}
+                                             width="{{ a.photo_width }}" height="{{ a.photo_height }}"
+                                             style="--photo-ratio: {{ a.photo_width }} / {{ a.photo_height }}"
+                                             {% endif %}
+                                             loading="lazy" decoding="async" alt="Фото">
+                                        {% elif media_availability != 'local' %}
                                         {% set media_title = 'Фото' if a.kind == 'image' else ('Видео' if a.kind == 'video' else ('Видеосообщение' if a.kind == 'video_note' else ('Голосовое сообщение' if a.kind == 'voice' else ('Аудио' if a.kind == 'audio' else 'Файл')))) %}
                                         {% set media_icon = 'image' if a.kind == 'image' else ('video' if a.kind == 'video' else ('circle-video' if a.kind == 'video_note' else ('mic' if a.kind == 'voice' else ('music' if a.kind == 'audio' else 'file')))) %}
                                         <span class="media-remote-wrap kind-{{ a.kind }}">
@@ -4876,7 +4844,11 @@
                                              loading="lazy" alt="фото">
                                         {% endif %}
                                     {% endfor %}
-                                    {% if m.media_restore_kind and not m.media %}
+                                    {% if m.media_preview_url and not m.media %}
+                                    <img class="media-img" src="{{ m.media_preview_url }}"
+                                         data-restore-url="{{ m.media_restore_url }}"
+                                         loading="lazy" decoding="async" alt="Фото">
+                                    {% elif m.media_restore_kind and not m.media %}
                                     {% set media_title = 'Фото' if m.media_restore_kind == 'image' else ('Видео' if m.media_restore_kind == 'video' else ('Видеосообщение' if m.media_restore_kind == 'video_note' else ('Голосовое сообщение' if m.media_restore_kind == 'voice' else ('Аудио' if m.media_restore_kind == 'audio' else 'Файл')))) %}
                                     {% set media_icon = 'image' if m.media_restore_kind == 'image' else ('video' if m.media_restore_kind == 'video' else ('circle-video' if m.media_restore_kind == 'video_note' else ('mic' if m.media_restore_kind == 'voice' else ('music' if m.media_restore_kind == 'audio' else 'file')))) %}
                                     <span class="media-remote-wrap kind-{{ m.media_restore_kind }}">
@@ -4917,6 +4889,9 @@
                                     </div>
                                     {% endif %}
                                     <div class="time-row">
+                                        {% if msg_is_channel_post and m.tg_views is not none %}
+                                        <span class="channel-views">{{ contact_icon('eye') }} {{ m.tg_views }}</span>
+                                        {% endif %}
                                         <span class="time">{{ m.time }}</span>
                                         {% if m.tg_ttl_seconds %}
                                         <span class="ttl-mark"
@@ -5007,8 +4982,9 @@
                         </div>
                         <button type="button" class="cn-toggle"
                                 data-muted="{{ '1' if notifications_muted else '0' }}">
-                            {% if notifications_muted %}{{ contact_icon('bell') }} Включить уведомления{% else %}{{ contact_icon('bell-off') }} Выключить уведомления{% endif %}
+                            {% if notifications_muted %}Включить звук{% else %}Убрать звук{% endif %}
                         </button>
+                        <button type="button" class="cn-search" aria-label="Поиск по каналу">{{ contact_icon('search') }}</button>
                     </div>
                     {% endif %}
                 {% else %}
@@ -5030,6 +5006,10 @@
     <button type="button" class="lb-nav lb-prev" id="lb-prev"
             aria-label="Предыдущее фото">&#8249;</button>
     <img id="lb-img" src="" alt="фото">
+    <div class="lb-status" id="lb-status" role="status" hidden>
+        <span>Загрузка оригинала…<progress max="100" aria-label="Загрузка оригинала"></progress></span>
+        <button type="button" hidden>Не удалось загрузить · Повторить</button>
+    </div>
     <button type="button" class="lb-nav lb-next" id="lb-next"
             aria-label="Следующее фото">&#8250;</button>
     <span class="lb-counter" id="lb-counter" aria-live="polite"></span>
@@ -5563,6 +5543,7 @@
 })();
 </script>
 
+<script src="{{ url_for('static', filename='contacts-photo-gestures.js') }}"></script>
 <script>
 // --- Лайтбокс для аватарок контакта: список URL-ов с навигацией.
 //     Открывается через window.__skillwoodOpenAvatars(urls). ---
@@ -5577,11 +5558,18 @@
 
     let urls = [];
     let idx = 0;
+    const resetGestures = window.synapsePhotoGestures(box, img, delta => {
+        if (urls[idx + delta]) show(idx + delta);
+    }, close);
 
     function show(i) {
         if (!urls.length) return;
+        resetGestures();
         idx = (i + urls.length) % urls.length;
         img.src = urls[idx];
+        updateControls();
+    }
+    function updateControls() {
         if (counter) {
             counter.textContent = urls.length > 1
                 ? (idx + 1) + ' / ' + urls.length : '';
@@ -5590,20 +5578,40 @@
         if (nextBtn) nextBtn.style.display = urls.length > 1 ? '' : 'none';
     }
 
-    function open(urlList) {
+    function open(urlList, portrait, history) {
         urls = (urlList || []).slice();
         if (!urls.length) return;
+        const session = urls;
+        const origin = portrait?.getBoundingClientRect();
         idx = 0;
         show(0);
         box.hidden = false;
+        if (origin && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            const end = img.getBoundingClientRect();
+            const x = origin.left + origin.width/2 - end.left - end.width/2;
+            const y = origin.top + origin.height/2 - end.top - end.height/2;
+            img.animate?.([
+                {transform:'translate('+x+'px,'+y+'px) scale('+origin.width/end.width+')', borderRadius:'50%'},
+                {transform:'none', borderRadius:'0'}
+            ], {duration:280,easing:'ease'});
+        }
+        history?.then(data => {
+            if (urls !== session || !data?.items?.length) return;
+            // The currently visible portrait is the first photo in Telegram's history.
+            urls.push(...data.items.slice(1).map(item => item.url).filter(Boolean));
+            updateControls();
+        });
         requestAnimationFrame(() => {
+            if (urls !== session) return;
             box.classList.add('open');
             box.setAttribute('aria-hidden', 'false');
         });
     }
 
     function close() {
+        urls = [];
         box.classList.remove('open');
+        resetGestures();
         box.setAttribute('aria-hidden', 'true');
         setTimeout(() => {
             if (!box.classList.contains('open')) {
@@ -5716,23 +5724,60 @@
     let items = [];
     let current = -1;
 
-    function photoSrc(node) {
-        return node ? (node.dataset.full || node.src || '') : '';
+    const resetGestures = window.synapsePhotoGestures(box, img, move, close);
+    const status = document.getElementById('lb-status');
+    const retry = status.querySelector('button');
+    let active;
+    function stopLoading() {
+        active?.abort();
+        active = null;
+        status.hidden = true;
     }
+    async function loadOriginal(node) {
+        const request = active = new AbortController();
+        const {signal} = request;
+        retry.hidden = true;
+        status.querySelector('span').hidden = false;
+        const progress = status.querySelector('progress');
+        progress.removeAttribute('value');
+        status.hidden = false;
+        try {
+            const url = await tools.restorePhoto(node.dataset.restoreUrl, signal,
+                value => { progress.value = value; });
+            if (signal.aborted) return;
+            const original = new Image();
+            original.src = url;
+            await original.decode();
+            if (signal.aborted) return;
+            img.src = url;
+            img.animate?.([{opacity: .68}, {opacity: 1}], {duration: 180});
+            status.hidden = true;
+        } catch (error) {
+            if (signal.aborted) return;
+            status.querySelector('span').hidden = true;
+            retry.hidden = false;
+        }
+    }
+    retry.onclick = () => { if (items[current]) loadOriginal(items[current]); };
     function show(index) {
         const position = tools.galleryPosition(current, index - current,
                                                items.length);
         if (position.index < 0 || !items[position.index]) return;
+        resetGestures();
         current = position.index;
-        img.src = photoSrc(items[current]);
+        stopLoading();
+        const node = items[current];
+        img.classList.toggle('enlarged', !!node.dataset.restoreUrl);
+        img.src = node.dataset.full || node.src;
+        if (node.dataset.restoreUrl) loadOriginal(node);
         previous.disabled = !position.hasPrevious;
         next.disabled = !position.hasNext;
         counter.textContent = (current + 1) + ' / ' + items.length;
         counter.hidden = items.length <= 1;
     }
-    function open(target) {
+    function open(target, nodes) {
         const container = target.closest('#messages-container');
-        items = Array.from((container || document).querySelectorAll(
+        items = Array.from(nodes || (container || document).querySelectorAll(
             '.media-img'));
         current = items.indexOf(target);
         if (current < 0) { items = [target]; current = 0; }
@@ -5740,8 +5785,11 @@
         box.classList.add('open');
         box.setAttribute('aria-hidden', 'false');
     }
+    window.openSynapsePhotos = open;
     function close() {
+        stopLoading();
         box.classList.remove('open');
+        resetGestures();
         box.setAttribute('aria-hidden', 'true');
         img.src = '';
         items = [];
@@ -5749,6 +5797,7 @@
     }
     function move(delta) {
         if (!box.classList.contains('open')) return;
+        if (current + delta < 0 || current + delta >= items.length) return;
         show(current + delta);
     }
     document.addEventListener('click', function(e) {
@@ -5773,7 +5822,7 @@
     img.addEventListener('click', function(e) { e.stopPropagation(); });
     document.addEventListener('keydown', function(e) {
         if (!box.classList.contains('open')) return;
-        if (e.key === 'Escape') close();
+        if (e.key === 'Escape') { e.preventDefault(); close(); }
         else if (e.key === 'ArrowLeft') move(-1);
         else if (e.key === 'ArrowRight') move(1);
     });
@@ -6312,16 +6361,69 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     });
 
     function listTick(c) {
-        if (!c.last_outgoing
-                || c.last_tg_read === null
-                || c.last_tg_read === undefined) {
-            return '';
-        }
+        if (!c.last_outgoing) return '';
+        if (c.last_delivery_status === 'failed')
+            return '<span class="list-tg-tick failed">Не отправлено</span>';
+        if (c.last_delivery_status === 'unknown')
+            return '<span class="list-tg-tick failed">Нет подтверждения</span>';
+        if (c.last_delivery_status === 'sending')
+            return '<span class="list-tg-tick">Отправка…</span>';
+        if (c.last_tg_read == null)
+            return '<span class="list-tg-tick" title="Отправлено">✓</span>';
         const read = !!c.last_tg_read;
         return `<span class="list-tg-tick${read ? ' read' : ''}"
                       title="${read ? 'Прочитано' : 'Доставлено'}"
                 >${read ? '✓✓' : '✓'}</span>`;
     }
+
+    // Все вкладки фильтруют один список. Перемещаем саму строку, оставляя
+    // закрепления и принадлежность к папкам и архиву без изменений.
+    const outgoingRows = new Map();
+    function showOutgoing(entry) {
+        const row = list.querySelector('.contact-row-wrap[data-contact-id="' + entry.cid + '"]');
+        if (!row) return;
+        const content = row.querySelector('.contact-preview-content');
+        row.dataset.outgoingPreview = '1';
+        content.classList.remove('has-local-draft');
+        content.innerHTML = listTick({last_outgoing:true, last_delivery_status:entry.status})
+            + '<span class="preview">' + escapeHtml(entry.text) + '</span>';
+        row.querySelector('.time').textContent = entry.time;
+        if (row.dataset.pinned !== '1') {
+            const first = list.querySelector('.contact-row-wrap[data-pinned="0"]');
+            if (first && row !== first) list.insertBefore(row, first);
+        }
+    }
+
+    window.synapseOutgoing = {
+        start(cid, key, text) {
+            cid = String(cid);
+            const row = list.querySelector('.contact-row-wrap[data-contact-id="' + cid + '"]');
+            if (!row) return;
+            const entry = {cid, key, text, baseId:Number(row.dataset.lastMessageId),
+                status:'sending', time:new Date().toLocaleTimeString('ru-RU',
+                    {hour:'2-digit', minute:'2-digit'})};
+            outgoingRows.delete(cid);
+            outgoingRows.set(cid, entry);
+            showOutgoing(entry);
+            if (window.mobileChats?.active() && row.dataset.pinned !== '1' &&
+                document.body.dataset.contactsView === 'feed') list.dataset.revealOutgoing = cid;
+        },
+        finish(key, data) {
+            const entry = Array.from(outgoingRows.values()).find(item => item.key === key);
+            if (!entry) return;
+            if (data.scheduled || data.dismissed) outgoingRows.delete(entry.cid);
+            else {
+                entry.id = data.id;
+                entry.status = data.delivery_status || (data.queued ? 'sending' : 'sent');
+                entry.time = data.time || entry.time;
+                entry.text = data.text || entry.text;
+                // Ответ на предыдущую отправку не меняет порядок более свежих.
+                outgoingRows.forEach(showOutgoing);
+            }
+            lastSig = '';
+            window.refreshContactsNow();
+        },
+    };
 
     function activityHtml(activity, className) {
         const active = activity && activity.active;
@@ -6454,6 +6556,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 ? c.activity : null;
             return `<div class="contact-row-wrap${c.pinned ? ' pinned' : ''}${activity ? ' has-activity' : ''}"
                 data-contact-id="${c.id}"
+                data-last-message-id="${c.last_message_id || 0}"
                 data-messengers="${escapeHtml((c.messengers || []).join(','))}"
                 data-pinned="${c.pinned ? '1' : '0'}"
                 data-muted="${c.muted ? '1' : '0'}"
@@ -6485,6 +6588,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             </div>`;
         }).join('');
         list.innerHTML = creatorsHtml + rowsHtml;
+        // Пока сервер не видит отправку, старый ответ /contacts.json не
+        // должен ни вернуть строку назад, ни затереть локальную ошибку.
+        outgoingRows.forEach(entry => {
+            const contact = contacts.find(c => String(c.id) === entry.cid);
+            const id = Number(contact?.last_message_id || 0);
+            if (entry.id ? id >= entry.id
+                    : entry.status !== 'sending' && id > entry.baseId) {
+                outgoingRows.delete(entry.cid);
+            } else showOutgoing(entry);
+        });
         // После перерисовки списка — пересчитать счётчики папок и
         // применить активный фильтр.
         if (window._refreshFolders) window._refreshFolders();
@@ -6534,6 +6647,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             maybeNotify(data.contacts);
             const sig = JSON.stringify(data.contacts.map(
                 c => [c.id, c.display_name, c.last_time, c.last_preview,
+                      c.last_message_id, c.last_delivery_status,
                       c.last_outgoing ? 1 : 0,
                       c.last_tg_read === null || c.last_tg_read === undefined
                           ? null : (c.last_tg_read ? 1 : 0),
@@ -6545,7 +6659,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                        c.activity && c.activity.active ? 1 : 0,
                        c.activity ? (c.activity.kind || '') : '',
                        c.activity ? (c.activity.text || '') : '']));
-            if (sig !== lastSig) {
+            if (sig !== lastSig && !window.mobileChats?.selection?.busy()) {
                 render(data.contacts);
                 lastSig = sig;
             }
@@ -6881,6 +6995,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function closeMenu() {
+        openMenu?.releaseSelection?.();
+        openMenu?.releaseReactions?.();
         if (openMenu) { openMenu.remove(); openMenu = null; }
     }
 
@@ -6998,12 +7114,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
         // Клик по эмодзи в шапке меню — toggle и сразу закрываем.
         if (isTelegram && !isDeleted) {
-            menu.querySelectorAll('.menu-reactions .rp-emoji').forEach(btn => {
-                btn.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    closeMenu();
-                    toggleReaction(messageId, btn.dataset.emoji);
-                });
+            menu.querySelector('.menu-reactions').addEventListener('click', (e) => {
+                const btn = e.target.closest('.rp-emoji[data-emoji]');
+                if (!btn) return;
+                e.stopPropagation();
+                closeMenu();
+                toggleReaction(messageId, btn.dataset.emoji);
             });
         }
 
@@ -7089,13 +7205,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
         menu.querySelector('.copy-btn').addEventListener('click', async (e) => {
             e.stopPropagation();
+            const value = menu.selectedText || menu.querySelector('.mob-preview > .text')?.textContent || text;
             try {
                 if (navigator.clipboard && navigator.clipboard.writeText) {
-                    await navigator.clipboard.writeText(text);
+                    await navigator.clipboard.writeText(value);
                 } else {
                     // Fallback для старых браузеров / http без secure context.
                     const ta = document.createElement('textarea');
-                    ta.value = text;
+                    ta.value = value;
                     ta.style.position = 'fixed';
                     ta.style.opacity = '0';
                     document.body.appendChild(ta);
@@ -7225,7 +7342,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 }
             });
         }
-        if (window.mobileChats?.active()) window.mobileChats.focusMenu(menu, row, closeMenu);
         menu.querySelectorAll('.delete-msg-btn').forEach(delBtn => {
             delBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
@@ -7272,6 +7388,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 closeMenu();
             });
         });
+        if (window.mobileChats?.active()) window.mobileChats.focusMenu(menu, row, closeMenu);
     }
 
     // --- Реакции: набор эмодзи в шапке контекстного меню сообщения ---
@@ -7347,11 +7464,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     const fwdSearch = document.getElementById('forward-search');
     const fwdList = document.getElementById('forward-list');
     let fwdAllContacts = [];
+    let fwdForum = null;
     let fwdMessageIds = [];
     let fwdPreview = null;
 
     function closeForwardModal() {
         if (fwdModal) fwdModal.classList.remove('open');
+        fwdForum = null;
         fwdMessageIds = [];
         fwdPreview = null;
     }
@@ -7359,6 +7478,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     function renderForwardList() {
         if (!fwdList) return;
         const q = (fwdSearch.value || '').trim().toLowerCase();
+        if (fwdForum) {
+            const topics = fwdForum.topics.filter(t => (t.title || '').toLowerCase().includes(q));
+            fwdList.innerHTML = '<button type="button" class="fwd-row" data-back>← К чатам</button>'
+                + (topics.map(t => '<button type="button" class="fwd-row" data-cid="'
+                    + fwdForum.cid + '" data-topic-id="' + Number(t.id) + '"><span class="name">'
+                    + escapeHtml(t.title || ('Тема #' + t.id)) + '</span></button>').join('')
+                   || '<div class="fwd-empty">' + (fwdForum.status || 'Нет доступных тем.') + '</div>');
+            return;
+        }
         const items = q
             ? fwdAllContacts.filter(c =>
                 (c.display_name || '').toLowerCase().includes(q))
@@ -7378,12 +7506,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 : '<span class="avatar" style="background: '
                   + escapeHtml(c.avatar_color) + '">'
                   + escapeHtml(c.initial) + '</span>';
-            return '<div class="fwd-row" data-cid="' + c.id + '"'
+            return '<button type="button" class="fwd-row" data-cid="' + c.id + '"'
+                + (c.is_forum ? ' data-forum' : '')
                 + ' data-messenger="' + escapeHtml(c.messenger || '') + '">'
                 + avatar + '<span class="name">'
                 + escapeHtml(c.display_name)
                 + (c.messenger ? '<small>' + escapeHtml(c.messenger) + '</small>' : '')
-                + '</span></div>';
+                + (c.is_forum ? '<small>Выбрать тему</small>' : '')
+                + '</span></button>';
         }).join('');
     }
 
@@ -7395,6 +7525,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             ? messageIdOrIds.slice()
             : [messageIdOrIds];
         const isBulk = fwdMessageIds.length > 1;
+        const selection = fwdMessageIds;
+        fwdForum = null;
+        fwdAllContacts = [];
+        fwdSearch.placeholder = 'Найти контакт…';
         fwdPreview = preview || null;
         fwdSearch.value = '';
         fwdList.innerHTML = '<div class="fwd-empty">Загрузка…</div>';
@@ -7410,9 +7544,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const r = await fetch(endpoint,
                                   {credentials: 'same-origin'});
             const d = await r.json();
+            if (selection !== fwdMessageIds) return;
             fwdAllContacts = d.contacts || [];
             renderForwardList();
         } catch (e) {
+            if (selection !== fwdMessageIds) return;
             fwdList.innerHTML =
                 '<div class="fwd-empty">Не удалось загрузить список.</div>';
         }
@@ -7423,7 +7559,35 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         fwdList.addEventListener('click', async (e) => {
             const row = e.target.closest('.fwd-row');
             if (!row || !fwdMessageIds.length) return;
+            if (row.hasAttribute('data-back')) {
+                fwdSearch.value = fwdForum.query;
+                fwdSearch.placeholder = 'Найти контакт…';
+                fwdTitle.textContent = 'Переслать в Telegram-чат';
+                fwdForum = null;
+                renderForwardList();
+                return;
+            }
             const cid = row.dataset.cid;
+            if (row.hasAttribute('data-forum')) {
+                const forum = {cid, query: fwdSearch.value, topics: [], status: 'Загрузка…'};
+                fwdForum = forum;
+                fwdSearch.value = '';
+                fwdSearch.placeholder = 'Найти тему…';
+                fwdTitle.textContent = 'Выберите тему · ' + row.querySelector('.name').firstChild.textContent;
+                renderForwardList();
+                fwdList.scrollTop = 0;
+                try {
+                    const r = await fetch('/contacts/' + cid + '/forum-topics.json');
+                    if (!r.ok) throw new Error();
+                    const data = await r.json();
+                    forum.topics = data.topics.filter(t => !t.closed && !t.hidden);
+                    forum.status = '';
+                } catch (err) {
+                    forum.status = 'Не удалось загрузить темы.';
+                }
+                if (fwdForum === forum) renderForwardList();
+                return;
+            }
             row.style.opacity = '.5';
             const fd = new FormData();
             fd.append('target_contact_id', cid);
@@ -7447,12 +7611,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 }
                 return;
             }
-            const url = isBulk
-                ? '/messages/forward-bulk'
-                : '/messages/' + fwdMessageIds[0] + '/forward';
-            if (isBulk) {
-                fd.append('ids', fwdMessageIds.join(','));
-            }
+            const url = '/messages/forward-bulk';
+            fd.append('ids', fwdMessageIds.join(','));
+            if (row.dataset.topicId) fd.append('topic_id', row.dataset.topicId);
             try {
                 const r = await fetch(url, {
                     method: 'POST', body: fd, credentials: 'same-origin',
@@ -7495,7 +7656,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const row = c.querySelector(
             '.bubble-row[data-message-id="' + messageId + '"]');
         if (!row) return false;
-        row.scrollIntoView({behavior: 'smooth', block: 'center'});
+        const inset = parseFloat(getComputedStyle(c).scrollPaddingTop) || 0;
+        const tall = inset && row.offsetHeight > c.clientHeight - inset;
+        row.scrollIntoView({behavior: 'smooth', block: tall ? 'start' : 'center'});
         const bubble = row.querySelector('.bubble');
         if (bubble) {
             bubble.classList.remove('highlight');
@@ -7536,10 +7699,19 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         showMessageMenu(x, y, messageId, text, outgoing, author);
     }
 
+    function pressedMessage(target) {
+        const row = target.closest('.bubble-row');
+        if (row || !window.mobileChats?.active()) return row;
+        const album = target.closest('.media-album');
+        if (!album) return null;
+        const rows = [...album.querySelectorAll('.bubble-row')];
+        return rows.find(cell => cell.querySelector('.bubble > .text')?.textContent.trim()) || rows[0];
+    }
     document.addEventListener('contextmenu', (e) => {
-        const row = e.target.closest('.bubble-row');
+        const row = pressedMessage(e.target);
         if (!row) return;
         e.preventDefault();
+        clearLongPress();
         showMenuForRow(row, e.clientX, e.clientY);
     });
     let longPressTimer = null;
@@ -7555,10 +7727,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return t ? {x: t.clientX, y: t.clientY} : null;
     }
     function startPress(e, p) {
-        const row = e.target.closest && e.target.closest('.bubble-row');
+        const row = e.target.closest && pressedMessage(e.target);
         if (!row || row.closest('.selecting') || !p) return;
         if (e.target.closest('a, button, input, textarea, select, audio, video')
-                && !e.target.closest('.mobile-voice,.media-vnote-wrap')) {
+                && !e.target.closest('.mobile-voice,.media-vnote-wrap,.media-remote-wrap,.media-video-wrap,.text')) {
             return;
         }
         clearLongPress();
@@ -7686,6 +7858,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         };
     }
 
+    function pendingCaption(draft) {
+        return draft && Array.from(activeUploads.values()).some(upload =>
+            upload.item && upload.item.draft
+                && upload.item.draft.revision === draft.revision);
+    }
+
     function saveComposerDraft(form) {
         if (!draftStore || !form) return null;
         const ta = form.querySelector('#composer-text');
@@ -7694,8 +7872,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         // Подпись уже ушла в оптимистичную загрузку, но её результат ещё не
         // известен. Пустое поле при переходе в другой чат не должно удалить
         // сохранённую подпись: при сбое пользователь сможет к ней вернуться.
-        if (!ta.value.trim() && form.dataset.mediaDraftPending === '1') {
-            return draftStore.get(context);
+        if (!ta.value.trim()) {
+            const draft = draftStore.get(context);
+            if (pendingCaption(draft)) return draft;
         }
         return draftStore.save(Object.assign(context, {text: ta.value}));
     }
@@ -7725,7 +7904,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const context = composerDraftContext(form);
         if (!ta || !context) return null;
         const draft = draftStore.get(context);
-        if (!draft) return null;
+        if (!draft || pendingCaption(draft)) return null;
         ta.value = draft.text;
         try {
             ta.selectionStart = ta.selectionEnd = ta.value.length;
@@ -7973,12 +8152,17 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return container.scrollTop + rowRect.top - containerRect.top;
     }
 
+    // Measure against the first clear line below the mobile header.
+    function readingLine(container) {
+        return 16 + (parseFloat(getComputedStyle(container).scrollPaddingTop) || 0);
+    }
+
     function captureScrollAnchor(container) {
         if (!container || container.id !== 'messages-container') return null;
         const rows = Array.from(
             container.querySelectorAll('.bubble-row[data-message-id]'));
         if (!rows.length) return {top: container.scrollTop};
-        const topLine = container.scrollTop + 16;
+        const topLine = container.scrollTop + readingLine(container);
         let anchor = rows[0];
         for (const row of rows) {
             anchor = row;
@@ -8000,7 +8184,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (row) {
                 container.scrollTop = Math.max(
                     0, messageRowScrollTop(container, row)
-                        + (anchor.offset || 0) - 16);
+                        + (anchor.offset || 0) - readingLine(container));
                 return;
             }
         }
@@ -8076,7 +8260,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!c || !pill) return;
         const rows = Array.from(c.querySelectorAll('.bubble-row[data-date-label]'));
         if (!rows.length) return;
-        const topLine = c.scrollTop + 16;
+        const topLine = c.scrollTop + readingLine(c);
         let active = rows[0];
         for (const row of rows) {
             if (messageRowScrollTop(c, row) <= topLine) active = row;
@@ -8128,7 +8312,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return JSON.stringify((messages || []).map(m => [
             m.id || (m.time + m.text), m.text, m.text_html || '', m.time,
             m.album_id || '',
-            m.can_comment ? 1 : 0, m.comment_count || 0,
+            m.can_comment ? 1 : 0, m.comment_count || 0, m.views,
             m.tg_read ? 1 : 0, m.deleted ? 1 : 0, m.pinned ? 1 : 0,
             m.delivery_status || '', m.delivery_error || '',
             (m.reactions || []).map(r =>
@@ -8228,10 +8412,19 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     // сообщений, пришедших пока пользователь не у дна.
     const scrollFab = document.getElementById('scroll-fab');
     const scrollFabBadge = document.getElementById('scroll-fab-badge');
+    let reading = null;
     let unseenWhileScrolled = 0;
     function updateScrollFab() {
         if (!scrollFab) return;
         const el = scrollEl();
+        if (reading) {
+            const count = reading.count();
+            const canScroll = reading.more || el.scrollHeight - el.scrollTop - el.clientHeight > 90;
+            scrollFab.classList.toggle('show', !!(count || canScroll));
+            scrollFabBadge.classList.toggle('show', count > 0);
+            scrollFabBadge.textContent = String(count || '');
+            return;
+        }
         const farFromBottom = el.scrollHeight - el.scrollTop
                               - el.clientHeight > 200;
         scrollFab.classList.toggle('show', farFromBottom);
@@ -8251,6 +8444,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
     if (scrollFab) {
         scrollFab.addEventListener('click', () => {
+            if (reading?.more) {
+                openContact(currentContactId, currentMessenger,
+                    {topicId:currentTopicId, push:false, latest:true});
+                return;
+            }
+            cancelPendingAnchorRestore?.();
             scrollToBottom();
             updateScrollFab();
         });
@@ -8275,7 +8474,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const multiM = chatMessengers.length > 1;
 
         let subline;
-        if (isGroup) subline = 'Группа — нажмите, чтобы увидеть участников';
+        if (c.chat_type === 'channel') {
+            subline = 'Канал';
+            if (Number.isInteger(c.subscribers)) {
+                const form = new Intl.PluralRules('ru').select(c.subscribers);
+                const noun = {one:'подписчик', few:'подписчика'}[form] || 'подписчиков';
+                subline = c.subscribers.toLocaleString('ru-RU') + ' ' + noun;
+            }
+        } else if (isGroup) subline = 'Группа — нажмите, чтобы увидеть участников';
         else if (multiM) subline =
             escapeHtml(currentM) + ' · нажмите, чтобы сменить чат';
         else if (currentM) subline = escapeHtml(currentM);
@@ -8502,14 +8708,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             m.text || '', m.text_html || '', !!m.outgoing, !!m.deleted,
             m.messenger_name || '', m.display_author || m.sender || '',
             m.album_id || '',
-            m.can_comment ? 1 : 0, m.comment_count || 0,
+            m.can_comment ? 1 : 0, m.comment_count || 0, m.views,
             m.author_avatar_url || '', m.author_profile_url || '',
             m.reply_to || null, m.fwd_from || null, m.ttl_seconds || null,
             m.media_restore_kind || '',
             m.edits || [], m.reactions || [],
             (m.attachments || []).map(a => [
                 a.id || '', a.kind || '', a.mime || '', a.name || '',
-                a.local_url || '', a.availability || 'local',
+                a.local_url || '', a.preview_url ? '' : (a.availability || 'local'),
+                a.preview_url || '', a.width || 0, a.height || 0,
                 !!a.has_sticker_pack,
             ]),
         ]);
@@ -8597,6 +8804,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                         ? escapeHtml(a.local_url)
                         : `/attachments/${a.id}`;
                     const availability = a.availability || 'local';
+                    if (a.preview_url) {
+                        const w = Number(a.width), h = Number(a.height);
+                        const dimensions = w && h
+                            ? ` width="${w}" height="${h}" style="--photo-ratio: ${w} / ${h}"` : '';
+                        return `<img class="media-img" src="${escapeHtml(a.preview_url)}"`
+                            + ` data-restore-url="/attachments/${a.id}/restore"${dimensions}`
+                            + ' loading="lazy" decoding="async" alt="Фото">';
+                    }
                     if (availability !== 'local') {
                         return unavailableMediaHtml(
                             a.kind, availability,
@@ -8643,7 +8858,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     return `<img class="media-img" src="${mediaUrl}" data-full="${mediaUrl}" loading="lazy" alt="фото">`;
                 })
                 .join('');
-            if (!media && m.media_restore_kind && m.id) {
+            if (!media && m.media_preview_url && m.id) {
+                media = `<img class="media-img" src="${escapeHtml(m.media_preview_url)}"`
+                    + ` data-restore-url="/messages/${m.id}/telegram-media/restore"`
+                    + ' loading="lazy" decoding="async" alt="Фото">';
+            } else if (!media && m.media_restore_kind && m.id) {
                 media = unavailableMediaHtml(
                     m.media_restore_kind, 'remote',
                     `/messages/${m.id}/telegram-media/restore`, '');
@@ -8742,8 +8961,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     ).join('')
                   + '</div>'
                 : '';
-            const isChannelPost = currentContactChatType === 'channel'
-                && !m.outgoing;
+            const isChannelPost = currentContactChatType === 'channel';
+            const views = isChannelPost && Number.isInteger(m.views)
+                ? '<span class="channel-views" aria-label="Просмотры: ' + m.views + '">'
+                  + window.synapseIcon('eye') + m.views.toLocaleString('ru-RU', {
+                      notation:'compact', maximumFractionDigits:1}) + '</span>' : '';
+            const forward = isChannelPost && !m.deleted && !m.local_only
+                ? '<button type="button" class="channel-forward" aria-label="Переслать публикацию">'
+                   + window.synapseIcon('forward') + '</button>' : '';
             const canComment = isChannelPost && !!m.can_comment;
             const commentCount = Math.max(
                 0, parseInt(m.comment_count, 10) || 0);
@@ -8794,6 +9019,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     ${truncated}
                     ${delivery}
                     <div class="time-row">
+                        ${views}
                         <span class="time">${escapeHtml(m.time)}</span>
                         ${ttl}
                         ${editsBadge}
@@ -8803,6 +9029,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     ${commentsHtml}
                 </div>
                 ${m.outgoing ? '' : '</div>'}
+                ${forward}
             </div>`;
         }).join('');
     }
@@ -8980,6 +9207,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
 
         wrapper.appendChild(stack);
+        const forward = first.querySelector('.channel-forward');
+        if (forward) wrapper.appendChild(forward.cloneNode(true));
     }
 
     function packMediaAlbums(container) {
@@ -9004,7 +9233,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     const AUTO_MEDIA_MARGIN_PX = 640;
-    const AUTO_MEDIA_RETRY_DELAYS_MS = [3000, 10000, 30000, 60000];
     let automaticMediaTimer = null;
 
     function mediaNearScrollViewport(element, container) {
@@ -9030,37 +9258,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (window.loadDeferredVideo(wrap, false)) videoBudget -= 1;
         });
 
-        // Сервер разрешает две параллельные Telegram-загрузки на пользователя.
-        // Автоматика занимает только одну, оставляя слот явному нажатию.
-        if (document.querySelector(
-                '.media-remote-load[data-restore-busy="1"]')) return;
-        const candidates = Array.from(root.querySelectorAll(
-            '.media-remote-load[data-restore-url]'));
-        const now = Date.now();
-        let nextRetryAt = 0;
-        const button = candidates.find(candidate => {
-            if (candidate.dataset.autoRestoreAttempted === '1') return false;
-            const retryAt = Number(candidate.dataset.autoRestoreRetryAt) || 0;
-            if (retryAt > now) {
-                nextRetryAt = nextRetryAt
-                    ? Math.min(nextRetryAt, retryAt) : retryAt;
-                return false;
-            }
-            const kind = candidate.dataset.mediaKind
-                || candidate.dataset.galleryKind || '';
-            return ['image', 'photo', 'video', 'video_note'].includes(kind)
-                && mediaNearScrollViewport(candidate, root);
-        });
-        if (!button) {
-            if (nextRetryAt) {
-                scheduleAutomaticMediaLoad(
-                    root, Math.max(250, nextRetryAt - now));
-            }
-            return;
-        }
-        button.dataset.autoRestoreAttempted = '1';
-        button.dataset.autoRestoreStarted = '1';
-        button.click();
     }
 
     function scheduleAutomaticMediaLoad(container, delayMs) {
@@ -9120,6 +9317,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (!wanted.has(id)) row.remove();
         });
         packMediaAlbums(container);
+        window.mobileForum?.markBoundary(container);
+        reading?.observeRows();
         scheduleAutomaticMediaLoad(container);
     }
 
@@ -9132,9 +9331,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             </div>
             <button type="button" class="cn-toggle"
                     data-muted="${muted ? '1' : '0'}">
-                ${window.synapseIcon(muted ? 'bell' : 'bell-off')} ${muted ? 'Включить уведомления'
-                        : 'Выключить уведомления'}
+                ${muted ? 'Включить звук' : 'Убрать звук'}
             </button>
+            <button type="button" class="cn-search" aria-label="Поиск по каналу">${window.synapseIcon('search')}</button>
         </div>`;
     }
 
@@ -9165,6 +9364,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             : '';
         return `<form class="composer" id="composer"
                       data-contact-id="${contact.id}"
+                      data-topic-id="${contact.topic_id || ''}"
                       data-messenger="${escapeHtml(contact.messenger || '')}"
                       data-reply-via="${escapeHtml(contact.reply_via || '')}">
             <div class="composer-forward" id="composer-forward" hidden></div>
@@ -9203,7 +9403,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (isForum && !hasTopic) {
             feed.innerHTML = renderHeader(contact)
                 + renderForumPicker(contact);
-            loadForumTopics(contact.id);
+            if (window.mobileChats?.active() && window.mobileForum) {
+                window.mobileForum.open(contact, pickMessengerFor);
+            } else loadForumTopics(contact.id);
         } else {
             feed.innerHTML = renderHeader(contact)
                 + '<div id="messages-container">'
@@ -9211,6 +9413,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 + renderComposer(contact);
             const messagesContainer = feed.querySelector('#messages-container');
             packMediaAlbums(messagesContainer);
+            if (isForum) window.mobileForum?.thread(contact);
             scheduleAutomaticMediaLoad(messagesContainer);
         }
         if (window.__skillwoodSyncVoiceMode) {
@@ -9221,7 +9424,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         // openContact (он подписывается на image-load и подталкивает).
     }
 
-    function setActiveRow(id) {
+    function setActiveRow(id, preserveUnread = false) {
         list.dataset.activeId = id == null ? '' : String(id);
         list.querySelectorAll('.contact-row.active').forEach(
             a => a.classList.remove('active'));
@@ -9231,6 +9434,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!wrap) return;
         const a = wrap.querySelector('.contact-row');
         if (a) a.classList.add('active');
+        if (preserveUnread) return;
         // Бэйдж «непрочитано» убираем сразу — сервер пометит чат прочитанным
         // в messages.json, поллинг списка подтвердит это следующим тиком.
         wrap.dataset.unreadCount = '0';
@@ -9387,13 +9591,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function messengerQuery() {
-        const parts = [];
+        const parts = reading || (window.mobileChats?.active() && window.chatReading)
+            ? ['viewport=1'] : [];
         if (currentMessenger) parts.push('m=' + encodeURIComponent(currentMessenger));
         if (currentTopicId) parts.push('topic_id=' + encodeURIComponent(currentTopicId));
         return parts.length ? '?' + parts.join('&') : '';
     }
 
-    async function pollMessages() {
+    async function pollMessages(nextPage = false) {
         if (currentContactId == null) return;
         if (messagesPollInFlight) {
             scheduleMessagePoll(1200);
@@ -9405,19 +9610,29 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             return;
         }
         const idAtStart = currentContactId;
+        const pollToken = navToken;
         messagesPollInFlight = true;
         try {
+            const last = currentMessages[currentMessages.length - 1];
+            const cursor = reading && (reading.more || !isNearBottom())
+                ? (nextPage === true ? last?.id : currentMessages[8]?.id) : null;
             const r = await fetch('/contacts/' + idAtStart + '/messages.json'
-                                  + messengerQuery(),
+                                  + messengerQuery() + (cursor ? '&resume_id=' + cursor : ''),
                                   {credentials: 'same-origin'});
             if (!r.ok) {
                 messagePollFailures += 1;
                 return;
             }
             const data = await r.json();
-            if (String(idAtStart) !== String(currentContactId)) return;
+            if (pollToken !== navToken || String(idAtStart) !== String(currentContactId)) return;
             messagePollFailures = 0;
             if (data.contact) {
+                const toggle = feed.querySelector('.channel-notice .cn-toggle');
+                if (toggle && !toggle.disabled && data.contact.chat_type === 'channel') {
+                    const muted = !!data.contact.notifications_muted;
+                    toggle.dataset.muted = muted ? '1' : '0';
+                    toggle.textContent = muted ? 'Включить звук' : 'Убрать звук';
+                }
                 setHeaderPresence(data.contact.presence || null);
                 setTyping(!!(data.contact.activity
                              && data.contact.activity.active),
@@ -9432,6 +9647,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             // не исчезает, если в момент подтверждения уже шёл другой poll.
             (data.messages || []).forEach(message => {
                 if (message.client_send_key) {
+                    const upload = activeUploads.get(message.client_send_key);
+                    if (upload && upload.item) {
+                        upload.item.receipt = message;
+                        clearComposerDraftIfUnchanged(upload.item.draft);
+                        if (upload.item.url) URL.revokeObjectURL(upload.item.url);
+                    }
                     activeUploads.delete(message.client_send_key);
                 }
             });
@@ -9443,7 +9664,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             setPinnedMessages(data.pinned_messages || []);
             const sig = messagePollSignature(data.messages);
             if (sig !== lastSig) {
-                const stick = isNearBottom();
+                const stick = reading
+                    ? !reading.more && scrollEl().scrollHeight - scrollEl().scrollTop
+                        - scrollEl().clientHeight < 3
+                    : isNearBottom();
                 // ID-сет «что уже было» — для бэйджа FAB и анимации новых.
                 let prevIds = new Set();
                 try {
@@ -9456,6 +9680,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 const c = document.getElementById('messages-container');
                 const scrollAnchor = stick || !c ? null : captureScrollAnchor(c);
                 if (c) {
+                    if (reading && currentMessages.length && data.messages.length) {
+                        // Retain the leading rows as the server's 80-row window advances.
+                        const first = currentMessages.findIndex(m => m.id === data.messages[0].id);
+                        if (first > 0) olderMessages.push(...currentMessages.slice(0, first));
+                    }
                     currentMessages = data.messages || [];
                     patchMessagesContainer(c, combinedMessages());
                     // Анимируем только bubble тех сообщений, которых не было
@@ -9475,10 +9704,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 if (stick) scrollToBottom();
                 else {
                     restoreScrollAnchorSoon(c, scrollAnchor);
-                    if (added > 0) noteNewMessages(added);
+                    if (!reading && added > 0) noteNewMessages(added);
                 }
                 updateScrollFab();
             }
+            reading?.update(data);
         } catch (e) {
             messagePollFailures += 1;
         } finally {
@@ -9491,8 +9721,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     window.__skillwoodPollMessages = pollMessages;
 
     // Вытесненное Telegram-медиа хранится как лёгкая карточка без src.
-    // Ближайшие фото и видео восстанавливаются автоматически; этот же путь
-    // обслуживает явный клик и оставляет ручной повтор при ошибке сети.
+    // Восстанавливаем его только по явному клику.
     document.addEventListener('click', async function(e) {
         const button = e.target.closest
             && e.target.closest('.media-remote-load[data-restore-url]');
@@ -9501,8 +9730,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         e.stopPropagation();
         const restoreUrl = button.dataset.restoreUrl || '';
         if (!restoreUrl) return;
-        const automaticRequest = button.dataset.autoRestoreStarted === '1';
-        delete button.dataset.autoRestoreStarted;
         const previousHtml = button.innerHTML;
         button.dataset.restoreBusy = '1';
         button.disabled = true;
@@ -9629,17 +9856,6 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
             button.title = (err && err.message)
                 ? err.message : 'Не удалось загрузить файл';
-            if (automaticRequest) {
-                const failures = Math.max(0,
-                    Number(button.dataset.autoRestoreFailures) || 0) + 1;
-                button.dataset.autoRestoreFailures = String(failures);
-                if (failures <= AUTO_MEDIA_RETRY_DELAYS_MS.length) {
-                    delete button.dataset.autoRestoreAttempted;
-                    button.dataset.autoRestoreRetryAt = String(
-                        Date.now()
-                        + AUTO_MEDIA_RETRY_DELAYS_MS[failures - 1]);
-                }
-            }
         } finally {
             if (button.isConnected) {
                 button.classList.remove('is-loading');
@@ -9680,7 +9896,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const c = document.getElementById('messages-container');
         if (!c) return;
         loadingOlderMessages = true;
-        const scrollAnchor = captureScrollAnchor(c);
+        const pageToken = navToken;
         try {
             const sep = messengerQuery() ? '&' : '?';
             const url = '/contacts/' + currentContactId + '/messages.json'
@@ -9688,12 +9904,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 + encodeURIComponent(all[0].id);
             const r = await fetch(url, {credentials: 'same-origin'});
             const data = await r.json().catch(() => ({}));
-            if (!r.ok || String(data.contact && data.contact.id)
+            if (pageToken !== navToken || !r.ok || String(data.contact && data.contact.id)
                     !== String(currentContactId)) {
                 return;
             }
             const incoming = data.messages || [];
             if (incoming.length) {
+                const scrollAnchor = captureScrollAnchor(c);
                 olderMessages = incoming.concat(olderMessages);
                 hasOlderMessages = !!data.has_older;
                 patchMessagesContainer(c, combinedMessages());
@@ -9705,7 +9922,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         } catch (e) {
             // Тихо оставляем текущую ленту; следующая попытка будет при скролле.
         } finally {
-            loadingOlderMessages = false;
+            if (pageToken === navToken) loadingOlderMessages = false;
         }
     }
 
@@ -9734,8 +9951,19 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
     window.revealChatMessage = revealMessage;
 
+    function leaveReading() {
+        reading?.leave();
+        reading = null;
+        cancelPendingAnchorRestore?.();
+        scrollFab?.classList.remove('show');
+        scrollFabBadge?.classList.remove('show');
+    }
+
     async function openContact(id, messenger, opts) {
         opts = opts || {};
+        leaveReading();
+        stopPolling();
+        window.mobileForum?.leave(list, currentContactId);
         // Сохраняем старое поле до смены destination и уничтожения composer.
         flushComposerDraft(feed.querySelector('#composer'));
         const token = ++navToken;
@@ -9761,12 +9989,30 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!opts.keepPendingForward) {
             clearForward();  // подготовленная пересылка живёт только в целевом чате
         }
-        setActiveRow(id);
+        setActiveRow(id, true);
         setMobileView('feed');
-        feed.innerHTML = '<div class="empty-state">Открываем чат…</div>';
+        // При переходе к далёкому закрепу оставляем шапку и плашку на месте.
+        const keepPin = opts.scrollToMessageId && pinnedScope === pinnedChatKey()
+            && pinnedBar?.parentNode === feed;
+        if (keepPin) {
+            for (const child of Array.from(feed.children)) {
+                if (child !== pinnedBar && !child.matches('.feed-header')) child.remove();
+            }
+        } else feed.replaceChildren();
+        feed.insertAdjacentHTML('beforeend', '<div class="empty-state">Открываем чат…</div>');
         const qsParts = [];
+        const useViewport = window.mobileChats?.active() && window.chatReading;
+        const saved = useViewport && !opts.scrollToMessageId && !opts.latest
+            ? window.chatReading.saved(id, currentMessenger, currentTopicId) : null;
+        if (useViewport) {
+            qsParts.push('viewport=1');
+            const resume = opts.scrollToMessageId || saved?.id;
+            if (Number(resume) > 0) qsParts.push('resume_id=' + Number(resume));
+            else if (!opts.latest) qsParts.push('resume=1');
+        }
         if (currentMessenger) qsParts.push('m=' + encodeURIComponent(currentMessenger));
-        if (currentTopicId) qsParts.push('topic_id=' + encodeURIComponent(currentTopicId));
+        if (currentTopicId) qsParts.push('topic_id=' + encodeURIComponent(currentTopicId), 'sync_topic=1');
+        else if (!opts.skipChannelSync) qsParts.push('sync_channel=1');
         const qs = qsParts.length ? '?' + qsParts.join('&') : '';
         try {
             const r = await fetchWithTimeout(
@@ -9778,6 +10024,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 12000);
             if (token !== navToken) return;
             if (!r.ok) {
+                if (useViewport) throw new Error('HTTP ' + r.status);
                 window.location = '/contacts/' + id
                     + (archiveMode ? '?archived=1' : '');
                 return;
@@ -9786,6 +10033,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (token !== navToken) return;
             // Сервер мог выбрать мессенджер по умолчанию.
             currentMessenger = data.contact.messenger || null;
+            if (!useViewport && !data.contact.is_forum) setActiveRow(id);
             currentMessages = data.messages || [];
             olderMessages = [];
             hasOlderMessages = !!data.has_older;
@@ -9798,16 +10046,30 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             // deleted+reactions. Иначе первый же tick пересоберёт ленту впустую.
             lastSig = messagePollSignature(data.messages);
             document.title = data.contact.display_name;
-            if (opts.scrollToMessageId) {
+            const container = document.getElementById('messages-container');
+            if (useViewport && container) {
+                reading = window.chatReading.start(container, data, {
+                    anchor:saved, capture:captureScrollAnchor, restore:restoreScrollAnchor,
+                    badge:updateScrollFab, next:() => pollMessages(true),
+                    acknowledge:() => window.refreshContactsNow?.(),
+                    refresh:() => scheduleMessagePoll(3000),
+                    jump:opts.latest ? scrollToBottom : opts.scrollToMessageId
+                        ? () => revealMessage(opts.scrollToMessageId) : null,
+                });
+            } else if (opts.scrollToMessageId) {
                 // Ждём один кадр, чтобы DOM реально появился, потом скроллим
                 // к найденному сообщению вместо обычного «в самый низ».
                 requestAnimationFrame(() => revealMessage(opts.scrollToMessageId));
+            } else if (data.contact.first_unread_id && window.mobileChats?.active()) {
+                requestAnimationFrame(() => {
+                    if (token === navToken) window.mobileForum?.scrollToBoundary();
+                });
             } else {
                 // RAF — чтобы scrollHeight уже отражал реальный layout
                 // (paint только что заменил innerHTML, синхронный вызов
                 // мог промахнуться, и потом sticky-bump'ы запускались с
                 // scrollTop=0, оставляя ленту наверху).
-                requestAnimationFrame(scrollToBottomSticky);
+                requestAnimationFrame(() => { if (token === navToken) scrollToBottomSticky(); });
             }
             startPolling();
             if (opts.push !== false) {
@@ -9820,8 +10082,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 const url = '/contacts/' + id
                     + (urlParts.length ? '?' + urlParts.join('&') : '')
                     + hash;
-                history.pushState(
+                if (useViewport && opts.fromSearch && data.contact.is_forum && currentTopicId) {
+                    history.pushState({contactId:String(id), messenger:'Telegram', forum:true}, '',
+                        '/contacts/' + id + '?m=Telegram' + (archiveMode ? '&archived=1' : ''));
+                }
+                history[opts.replace ? 'replaceState' : 'pushState'](
                     {contactId: String(id),
+                     forum: !!data.contact.is_forum,
                      messenger: currentMessenger,
                      topicId: currentTopicId},
                     '', url);
@@ -9830,6 +10097,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             // Быстрое переключение на другой чат отменяет предыдущий fetch.
             // Старый запрос не должен увести пользователя полной навигацией.
             if (token !== navToken) return;
+            if (useViewport) {
+                showList({replace:true});
+                window.mobileChats.toast('Не удалось открыть чат. Попробуйте ещё раз.');
+                return;
+            }
             window.location = '/contacts/' + id
                 + (archiveMode ? '?archived=1' : '');
         } finally {
@@ -9841,12 +10113,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function showList(opts) {
         opts = opts || {};
+        window.__skillwoodCancelVoiceDraft?.();
+        leaveReading();
+        window.mobileForum?.leave(list, currentContactId);
         flushComposerDraft(feed.querySelector('#composer'));
         clearOutgoingActivity();
         navToken += 1;
         if (contactLoadController) contactLoadController.abort();
         contactLoadController = null;
         currentContactId = null;
+        currentTopicId = null;
         lastSig = '';
         currentMessages = [];
         olderMessages = [];
@@ -9856,12 +10132,22 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         clearForward();
         setActiveRow(null);
         setMobileView('list');
+        window.mobileForum?.restoreList(list);
+        const promoted = list.dataset.revealOutgoing;
+        if (promoted) {
+            delete list.dataset.revealOutgoing;
+            const row = list.querySelector('.contact-row-wrap[data-contact-id="' + CSS.escape(promoted) + '"]');
+            if (row?.offsetHeight) {
+                const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+                if (delta < 0) list.scrollTop += delta;
+            }
+        }
         feed.innerHTML =
             '<div class="empty-state">← Выберите контакт слева, ' +
             'чтобы увидеть переписку.</div>';
         document.title = 'Контакты';
         if (opts.push !== false) {
-            history.pushState({contactId: null}, '',
+            history[opts.replace ? 'replaceState' : 'pushState']({contactId: null}, '',
                 '/contacts' + (archiveMode ? '?archived=1' : ''));
         }
     }
@@ -9908,7 +10194,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     const MF_ORDER_KEY = 'skillwood:folder-order';
     const FOLDER_USER = list.dataset.userId || '0';
     const CF_KEY = 'skillwood:chat-folder:' + FOLDER_USER + ':';
-    let activeFolder = localStorage.getItem(MF_KEY) || '';  // '' = «Все»
+    const archiveViewport = archiveMode && matchMedia('(max-width:767.98px)');
+    const mobileArchive = () => archiveViewport && archiveViewport.matches;
+    let activeFolder = mobileArchive() ? '' : localStorage.getItem(MF_KEY) || '';  // '' = «Все»
     let activeChatFolderId = '';
     let chatFolderSnapshot = {folders: [], handles: []};
     let chatFolderLoading = false;
@@ -9975,6 +10263,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return count;
     }
     function renderFolders() {
+        if (mobileArchive()) return;
         const box = document.getElementById('messenger-folders');
         if (!box) return;
         const msgrs = orderMessengers(collectMessengers());
@@ -9990,11 +10279,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
         const totalCount = list.querySelectorAll('.contact-row-wrap').length;
         let html = '<button type="button" class="mf-btn'
-            + (activeFolder === '' ? ' active' : '') + '" data-folder="">'
+            + (activeFolder === '' ? ' active' : '') + '" aria-pressed="' + !activeFolder + '" data-folder="">'
             + 'Все<span class="mf-count">' + totalCount + '</span></button>';
         msgrs.forEach(function(m) {
             html += '<button type="button" class="mf-btn'
                 + (activeFolder === m ? ' active' : '')
+                + '" aria-pressed="' + (activeFolder === m)
                 + '" data-folder="' + escapeHtml(m) + '" draggable="true">'
                 + escapeHtml(m)
                 + '<span class="mf-count">' + countByMessenger(m) + '</span>'
@@ -10015,13 +10305,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         });
     }
     function applyFolderFilter() {
+        const showAll = !activeFolder || mobileArchive();
         const selectedFolder = activeChatFolderId
             ? chatFolderSnapshot.folders.find(f => String(f.id) === String(activeChatFolderId))
             : null;
         const memberIds = new Set((selectedFolder && selectedFolder.member_contact_ids || [])
             .map(value => String(value)));
         list.querySelectorAll('.contact-row-wrap').forEach(function(w) {
-            if (!activeFolder) { w.hidden = false; return; }
+            if (showAll) { w.hidden = false; return; }
             const msgrs = (w.dataset.messengers || '')
                 .split(',').filter(Boolean);
             const wrongMessenger = !msgrs.includes(activeFolder);
@@ -10038,8 +10329,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
         if (activeFolder) localStorage.setItem(MF_KEY, activeFolder);
         else localStorage.removeItem(MF_KEY);
-        activeChatFolderId = activeFolder
-            ? (localStorage.getItem(CF_KEY + activeFolder) || '') : '';
+        if (window.mobileChats?.active()) {
+            if (previousMessenger !== activeFolder) {
+                activeChatFolderId = '';
+                document.getElementById('chat-folder-bar').scrollLeft = 0;
+            }
+        } else {
+            activeChatFolderId = activeFolder
+                ? (localStorage.getItem(CF_KEY + activeFolder) || '') : '';
+        }
         renderFolders();
         applyFolderFilter();
         if (window.__skillwoodDrafts) {
@@ -10047,7 +10345,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
         loadChatFolders(activeFolder);
         if (window.syncContactNewChatButton) window.syncContactNewChatButton();
-        requestAnimationFrame(() => centerActiveFolder('smooth'));
+        if (!window.mobileChats?.active()) requestAnimationFrame(() => centerActiveFolder('smooth'));
     }
 
     function folderGlyph(folder) {
@@ -10092,7 +10390,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             return;
         }
         rail.hidden = false;
-        if (chatFolderLoading && !chatFolderSnapshot.folders.length) {
+        if (chatFolderLoading && !chatFolderSnapshot.folders.length && !window.mobileChats?.active()) {
             rail.innerHTML = '<button type="button" class="cf-btn" title="Загружаю папки" disabled>'
                 + '<span>…</span><span class="cf-label">Папки</span></button>';
             return;
@@ -10100,6 +10398,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const allUnread = chatFolderUnread(null);
         let html = '<button type="button" class="cf-btn'
             + (!activeChatFolderId ? ' active' : '')
+            + '" aria-pressed="' + !activeChatFolderId
             + '" data-chat-folder="" title="Все чаты · '
             + escapeHtml(activeFolder) + '">' + window.synapseIcon('messages')
             + '<span class="cf-label">Все чаты</span>'
@@ -10113,12 +10412,18 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const unread = chatFolderUnread(members);
             html += '<button type="button" class="cf-btn'
                 + (String(activeChatFolderId) === String(folder.id) ? ' active' : '')
+                + '" aria-pressed="' + (String(activeChatFolderId) === String(folder.id))
                 + '" data-chat-folder="' + escapeHtml(folder.id)
                 + '" title="' + escapeHtml(title) + '">'
                 + '<span aria-hidden="true">' + folderGlyph(folder) + '</span>'
                 + '<span class="cf-label">' + escapeHtml(title) + '</span>'
                 + chatFolderUnreadBadge(unread)
                 + '</button>';
+            if (!folder.read_only) {
+                html += '<button type="button" class="mob-remove-folder" data-remove-folder="'
+                    + escapeHtml(folder.id) + '" aria-label="Удалить папку «'
+                    + escapeHtml(title) + '»">×</button>';
+            }
         });
         if (errorText) {
             html += '<button type="button" class="cf-btn" data-folder-retry="1"'
@@ -10371,12 +10676,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
     }
 
-    async function deleteFolderFromModal(folderId) {
+    window.removeMobileFolder = id => deleteFolderFromModal(id, true);
+    async function deleteFolderFromModal(folderId, inline = false) {
         if (chatFolderModalBusy) return;
         const folder = chatFolderSnapshot.folders.find(
             f => String(f.id) === String(folderId));
         if (!folder || folder.read_only) return;
-        if (!window.confirm('Удалить папку «' + (folder.title || 'Папка') + '»?')) return;
+        if (!window.confirm('Удалить папку «' + (folder.title || 'Папка') + '»? Чаты сохранятся.')) return;
         folderModalStatus(activeFolder === 'Telegram'
             ? 'Удаляю папку и синхронизирую Telegram…' : 'Удаляю…');
         setFolderModalBusy(true);
@@ -10388,8 +10694,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (!r.ok) throw new Error(data.detail || data.error || 'Не удалось удалить папку');
             if (String(activeChatFolderId) === String(folderId)) setActiveChatFolder('');
             await loadChatFolders(activeFolder, false, true);
-            renderFolderManagerList();
+            if (!inline) renderFolderManagerList();
         } catch (err) {
+            if (inline) return window.mobileChats.toast(err.message || 'Ошибка удаления');
             folderModalStatus((err && err.message) || 'Ошибка удаления', true);
         } finally {
             setFolderModalBusy(false);
@@ -10428,6 +10735,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     list.addEventListener('click', handleContactRowClick);
+    if (archiveViewport) archiveViewport.addEventListener('change', () => {
+        activeFolder = mobileArchive() ? '' : localStorage.getItem(MF_KEY) || '';
+        activeChatFolderId = '';
+        renderFolders();
+        applyFolderFilter();
+        loadChatFolders(activeFolder);
+    });
     document.addEventListener('DOMContentLoaded', function() {
         renderFolders();
         applyFolderFilter();
@@ -10455,7 +10769,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
         }
         if (window.syncContactNewChatButton) window.syncContactNewChatButton();
-        requestAnimationFrame(() => centerActiveFolder('auto'));
+        if (!window.mobileChats?.active()) requestAnimationFrame(() => centerActiveFolder('auto'));
     };
 
     window.addEventListener('synapse:folders-changed', function(event) {
@@ -10489,9 +10803,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const data = await response.json();
             if (!response.ok) throw new Error('Не удалось загрузить чаты');
             if (ui.backdrop.hidden || createToken !== chatFolderCreateToken) return;
+            const switching = activeFolder !== detail.messenger;
             activeFolder = detail.messenger;
             localStorage.setItem(MF_KEY, activeFolder);
-            activeChatFolderId = localStorage.getItem(CF_KEY + activeFolder) || '';
+            if (!window.mobileChats?.active()) {
+                activeChatFolderId = localStorage.getItem(CF_KEY + activeFolder) || '';
+            } else if (switching) {
+                activeChatFolderId = '';
+                document.getElementById('chat-folder-bar').scrollLeft = 0;
+            }
             ++chatFolderLoadToken;
             chatFolderSnapshot = {folders: data.folders || [], handles: data.handles || []};
             chatFolderLoading = false;
@@ -10562,13 +10882,17 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (fbtn) {
             e.preventDefault();
             if (suppressFolderClick) return;
-            setActiveFolder(fbtn.dataset.folder || '');
+            const choose = () => setActiveFolder(fbtn.dataset.folder || '');
+            if (window.mobileChats?.switchFolder) window.mobileChats.switchFolder(fbtn, choose);
+            else choose();
             return;
         }
         const cfbtn = e.target.closest('.cf-btn[data-chat-folder]');
         if (cfbtn) {
             e.preventDefault();
-            setActiveChatFolder(cfbtn.dataset.chatFolder || '');
+            const choose = () => setActiveChatFolder(cfbtn.dataset.chatFolder || '');
+            if (window.mobileChats?.switchFolder) window.mobileChats.switchFolder(cfbtn, choose);
+            else choose();
             return;
         }
         if (e.target.closest('[data-folder-retry]')) {
@@ -10614,7 +10938,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const back = e.target.closest('.feed-back-btn');
         if (back && feed.contains(back)) {
             e.preventDefault();
-            showList();
+            if (history.state?.forum) history.back();
+            else showList();
             return;
         }
     });
@@ -10674,14 +10999,20 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const sendKey = ensureClientSendKey(form, 'text', JSON.stringify([
             cid, form.dataset.messenger || '', text,
             replyTarget && replyTarget.id,
+            replyTarget?.quote,
             pendingForward && pendingForward.id,
         ]));
         if (!startComposerSend(form)) return;
         try {
             const params = {text: text, client_send_key: sendKey};
+            if (form.dataset.topicId) params.topic_id = form.dataset.topicId;
             const m = form.dataset.messenger;
             if (m) params.messenger = m;
             if (replyTarget) params.reply_to = replyTarget.id;
+            if (replyTarget?.quote) {
+                if (m === 'MAX') params.text = '«' + replyTarget.quote + '»\n' + text;
+                else params.quote_text = replyTarget.quote;
+            }
             if (pendingForward) {
                 params.forward_message_id = pendingForward.id;
             }
@@ -10695,6 +11026,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             if (schedEl && schedEl.value) {
                 params.schedule_at = schedEl.value;
             }
+            if (!params.schedule_at) window.synapseOutgoing.start(cid, sendKey,
+                text || pendingForward?.text || 'Пересланное сообщение');
             const r = await fetch('/contacts/' + cid + '/send', {
                 method: 'POST',
                 credentials: 'same-origin',
@@ -10703,7 +11036,14 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             });
             const data = await r.json().catch(() => ({}));
             if (r.ok && data.ok) {
+                window.synapseOutgoing.finish(sendKey, data);
                 clearComposerDraftIfUnchanged(draftAtSend);
+                if (data.queued && data.pending_id) {
+                    appendPendingReply(data.pending_id, sendKey, text, form,
+                                       destinationKeyAtSend);
+                    watchPendingReply(data.pending_id, sendKey);
+                }
+                if (!form.isConnected) return;
                 // Отложенная отправка: локально ничего не рендерим
                 // (echo придёт когда сообщение реально уйдёт), просто
                 // сообщаем пользователю «запланировано на …».
@@ -10784,12 +11124,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     clearForward();
                     pollMessages();
                 }
-                if (data.queued && data.pending_id) {
-                    appendPendingReply(data.pending_id, sendKey, text, form,
-                                       destinationKeyAtSend);
-                    watchPendingReply(data.pending_id, sendKey);
-                }
             } else {
+                window.synapseOutgoing.finish(sendKey, {delivery_status:'failed'});
                 alert('Не удалось отправить: '
                       + (data.detail || data.error || ('HTTP ' + r.status)));
                 if (window.__skillwoodResetSendFlags) {
@@ -10797,7 +11133,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 }
             }
         } catch (e) {
-            alert('Сеть недоступна — сообщение не отправлено.');
+            window.synapseOutgoing.finish(sendKey, {delivery_status:'unknown'});
+            alert('Сеть недоступна. Отправка не подтверждена.');
             if (window.__skillwoodResetSendFlags) {
                 window.__skillwoodResetSendFlags(form);
             }
@@ -10877,6 +11214,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             destinationKey: destinationKey || uploadDestinationKey(
                 form.dataset.contactId, form.dataset.messenger, null),
         });
+        if (destinationKey && destinationKey !== currentUploadDestinationKey()) return;
         const container = document.getElementById('messages-container');
         if (container) {
             patchMessagesContainer(container, combinedMessages());
@@ -10924,6 +11262,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 if (!r.ok) continue;
                 const data = await r.json();
                 if (data.status === 'sent') {
+                    window.synapseOutgoing.finish(sendKey, {delivery_status:'sent'});
                     const pending = activeUploads.get(sendKey);
                     if (pending && pending.message) {
                         Object.assign(pending.message, {
@@ -10939,6 +11278,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     return;
                 }
                 if (data.status === 'failed' || data.status === 'expired') {
+                    window.synapseOutgoing.finish(sendKey, {delivery_status:'failed'});
                     const reason = explainReplyError(data.error);
                     failPendingReply(sendKey, 'Не отправлено: ' + reason);
                     alert('Ответ через шторку не отправлен. ' + reason[0].toUpperCase() + reason.slice(1));
@@ -10946,6 +11286,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 }
             } catch (e) { /* сетевой сбой */ }
         }
+        window.synapseOutgoing.finish(sendKey, {delivery_status:'unknown'});
         markPendingReplyUnknown(sendKey);
     }
 
@@ -10980,8 +11321,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
         if (err && /load failed|failed to fetch|networkerror/i.test(
                 err.message || '')) {
-            return 'Соединение оборвалось во время загрузки. '
-                + 'Неотправленные фото сохранены — попробуйте ещё раз.';
+            return 'Не удалось получить подтверждение. '
+                + 'Файлы сохранены в этой вкладке. Повторите отправку.';
         }
         if (err && err.message) {
             return err.message;
@@ -11061,12 +11402,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function appendSendOptions(fd, form, opts) {
+        if (form.dataset.topicId) fd.append('topic_id', form.dataset.topicId);
         const replyId = Object.prototype.hasOwnProperty.call(opts, 'replyTo')
             ? opts.replyTo : (replyTarget && replyTarget.id);
         const forwardId = Object.prototype.hasOwnProperty.call(
             opts, 'forwardMessageId')
             ? opts.forwardMessageId : (pendingForward && pendingForward.id);
         if (replyId) fd.append('reply_to', replyId);
+        const quote = opts.quote ?? replyTarget?.quote;
+        if (replyId && quote) fd.append('quote_text', quote);
         if (forwardId) fd.append('forward_message_id', forwardId);
         const silentEl = form.querySelector(
             'input[name="silent"][type="hidden"]');
@@ -11098,6 +11442,60 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return name;
     }
 
+    // Потеря HTTP-ответа не означает, что загрузка не была принята.
+    // Перед повтором проверяем outbox, включая подтверждения из polling.
+    async function requestMediaDelivery(form, items, request, attempts, delayMs) {
+        const receipt = async () => {
+            if (!items.every(item => item.receipt)) {
+                try {
+                    const body = new URLSearchParams();
+                    items.forEach(item => body.append('client_send_key', item.sendKey));
+                    const response = await fetchWithTimeout(
+                        '/contacts/' + form.dataset.contactId + '/upload-status',
+                        {method: 'POST', credentials: 'same-origin', body}, 8000);
+                    if (response.ok) {
+                        const data = await response.json();
+                        for (const row of data.messages || []) {
+                            const item = items.find(i => i.sendKey === row.client_send_key);
+                            if (item) item.receipt = row;
+                        }
+                    }
+                } catch (_) { /* Сохраняем исходную ошибку запроса. */ }
+            }
+            if (!items.every(item => item.receipt)) return null;
+            const messages = items.map(item => item.receipt);
+            const data = items.length === 1
+                ? Object.assign({ok: true, duplicate: true}, messages[0])
+                : {ok: true, messages, scheduled: messages.some(m => m.scheduled)};
+            return {ok: true, status: 200, data};
+        };
+        const attempt = async () => {
+            if (items[0].submitted) {
+                const prior = await receipt();
+                if (prior) return prior;
+            }
+            items[0].submitted = true;
+            return request();
+        };
+        try {
+            const response = mediaTools
+                ? await mediaTools.requestWithRetry(attempt, {
+                    maxAttempts: attempts, delayMs,
+                    retryStatuses: [408, 429, 502, 503, 504],
+                }) : await attempt();
+            const data = response.data || await response.json().catch(() => ({}));
+            if (!response.ok || !data.ok) {
+                const prior = await receipt();
+                if (prior) return prior;
+            }
+            return {ok: response.ok, status: response.status, data};
+        } catch (error) {
+            const prior = await receipt();
+            if (prior) return prior;
+            throw error;
+        }
+    }
+
     // Отправка файла (фото/видео) в Telegram. Текст из поля — подпись.
     async function sendFile(form, file, captionOverride, opts) {
         opts = opts || {};
@@ -11123,12 +11521,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         item.sendKey = sendKey;
         const caption = captionOverride != null
             ? captionOverride
-            : (ta ? ta.value.trim() : '');
+            : (ta ? ta.value : '');
         const buildFormData = () => {
             const fd = new FormData();
             fd.append('file', file, mediaUploadName(file, 'media'));
             fd.append('client_send_key', sendKey);
             if (opts.voice) fd.append('voice', '1');
+            if (item.kind === 'video_note') fd.append('video_note', '1');
             fd.append('text', caption);
             if (form.dataset.messenger) {
                 fd.append('messenger', form.dataset.messenger);
@@ -11140,14 +11539,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const uploadRequest = () => uploadFormData(
                 '/contacts/' + cid + '/send', buildFormData(),
                 opts.onProgress, 180000);
-            const r = mediaTools
-                ? await mediaTools.requestWithRetry(uploadRequest, {
-                    maxAttempts: 3,
-                    delayMs: 700,
-                    retryStatuses: [408, 429, 502, 503, 504],
-                })
-                : await uploadRequest();
-            const data = r.data || await r.json().catch(() => ({}));
+            const r = await requestMediaDelivery(form, [item], uploadRequest, 3, 700);
+            const data = r.data;
             if (r.ok && data.ok) {
                 if (data.scheduled) {
                     const whenText = data.when
@@ -11257,6 +11650,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     async function preparePendingImage(item) {
         if (!item || item.prepared) return item;
         const original = item.file;
+        if (item.hd && original.size <= MAX_UPLOAD_BYTES) {
+            item.prepared = true;
+            return item;
+        }
         const prepared = await optimizeUploadImage(original);
         if (prepared && prepared !== original) {
             item.file = prepared;
@@ -11282,6 +11679,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function appendOptimisticUpload(item, caption, form, sendOpts) {
         const now = new Date();
+        if (!sendOpts?.scheduleAt) {
+            const labels = {uploading_voice:'Голосовое сообщение', uploading_photo:'Фото',
+                uploading_video:'Видео', uploading_file:item.file.name || 'Файл'};
+            window.synapseOutgoing.start(form.dataset.contactId, item.sendKey, caption
+                || (item.kind === 'video_note' ? 'Видеосообщение' : labels[uploadActivityKind([item])]));
+        }
         const message = {
             id: 'upload-' + item.sendKey,
             client_send_key: item.sendKey,
@@ -11337,6 +11740,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function settleOptimisticUpload(item, data) {
+        window.synapseOutgoing.finish(item.sendKey, data);
+        clearComposerDraftIfUnchanged(item.draft);
         const upload = activeUploads.get(item.sendKey);
         if (!upload) return;
         activeUploads.delete(item.sendKey);
@@ -11367,6 +11772,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function failOptimisticUpload(item) {
+        window.synapseOutgoing.finish(item.sendKey, {delivery_status:'failed'});
         updateOptimisticUpload(item, {
             delivery_status: 'failed',
             delivery_error: item.lastError || 'Не удалось отправить',
@@ -11401,7 +11807,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function settleOptimisticAlbum(items, data) {
+        clearComposerDraftIfUnchanged(items[0].draft);
         const serverMessages = (data && data.messages) || [];
+        window.synapseOutgoing.finish(items[items.length - 1].sendKey,
+            data.scheduled ? data : serverMessages[items.length - 1]);
         const urls = [];
         items.forEach((item, index) => {
             const upload = activeUploads.get(item.sendKey);
@@ -11525,20 +11934,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             const requestAlbum = () => uploadFormData(
                 '/contacts/' + form.dataset.contactId + '/send-album',
                 buildAlbumFormData(), null, 180000);
-            const response = mediaTools
-                ? await mediaTools.requestWithRetry(requestAlbum, {
-                    maxAttempts: 4, delayMs: 1200,
-                    retryStatuses: [408, 429, 502, 503, 504],
-                })
-                : await requestAlbum();
-            const data = response.data
-                || await response.json().catch(() => ({}));
+            const response = await requestMediaDelivery(form, items, requestAlbum, 4, 1200);
+            const data = response.data;
             if (!response.ok || !data.ok
                     || !Array.isArray(data.messages)
                     || data.messages.length !== items.length) {
                 if (data.error === 'invalid_album_stage'
                         || data.error === 'missing_album_stage') {
-                    items.forEach(item => { delete item.stageToken; });
+                    if (items[data.stage_index]) delete items[data.stage_index].stageToken;
+                    else items.forEach(item => { delete item.stageToken; });
                 }
                 const errorText = uploadFailureMessage(
                     response, data, null, items[0].file);
@@ -11596,11 +12000,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     async function queueVoiceUpload(form, blob, sendKey) {
         if (!form || !blob) return false;
-        const ext = (blob.type || '').includes('ogg') ? 'ogg'
+        const round = blob.type.startsWith('video/');
+        const ext = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg'
             : ((blob.type || '').includes('wav') ? 'wav' : 'webm');
         let file = blob;
         try {
-            file = new File([blob], 'voice.' + ext, {
+            file = new File([blob], (round ? 'round.' : 'voice.') + ext, {
                 type: blob.type || 'audio/webm',
             });
         } catch (_) {
@@ -11609,14 +12014,15 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         }
         const item = {
             file,
-            kind: 'voice',
+            kind: round ? 'video_note' : 'voice',
             prepared: true,
             sendKey: sendKey || makeClientSendKey('voice'),
             url: URL.createObjectURL(blob),
         };
         const sendOpts = {
-            voice: true,
+            voice: !round,
             replyTo: replyTarget ? replyTarget.id : '',
+            quote: replyTarget?.quote || '',
             silent: !!form.querySelector('input[name="silent"][value="1"]'),
             scheduleAt: (form.querySelector(
                 'input[name="schedule_at"][type="hidden"]') || {}).value || '',
@@ -11627,7 +12033,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             window.__skillwoodResetSendFlags(form);
         }
         await new Promise(resolve => requestAnimationFrame(resolve));
-        setOutgoingActivity('uploading_voice', true);
+        setOutgoingActivity(round ? 'uploading_video_note' : 'uploading_voice', true);
         try {
             return await transmitOptimisticUpload(item, '', form, sendOpts);
         } finally {
@@ -11641,11 +12047,13 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const items = pendingFiles.slice();
         if (!items.length) return;
         const ta = form.querySelector('#composer-text');
-        const caption = ta ? ta.value.trim() : '';
-        const draftAtSend = flushComposerDraft(form);
-        if (draftAtSend) form.dataset.mediaDraftPending = '1';
+        const caption = ta ? ta.value : '';
+        // Only the first photo owns this draft. Another failed upload must
+        // not restore an already accepted caption as a new text message.
+        if (caption) items[0].draft = flushComposerDraft(form);
         const sendOpts = {
             replyTo: replyTarget ? replyTarget.id : '',
+            quote: replyTarget?.quote || '',
             forwardMessageId: pendingForward ? pendingForward.id : '',
             silent: !!form.querySelector('input[name="silent"][value="1"]'),
             scheduleAt: (form.querySelector(
@@ -11705,9 +12113,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         // тяжёлого ресайза фотографии.
         await new Promise(resolve => requestAnimationFrame(resolve));
         setOutgoingActivity(uploadActivityKind(items), true);
-        let completedAll = false;
         try {
-            let allSucceeded = true;
             if (albumBatches.length) {
                 for (let i = 0; i < albumBatches.length; i++) {
                     const batch = albumBatches[i];
@@ -11718,31 +12124,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                             active.albumCaption = i === 0 ? caption : '';
                         }
                     });
-                    const sent = await transmitOptimisticAlbum(
+                    await transmitOptimisticAlbum(
                         batch, i === 0 ? caption : '', form, sendOpts);
-                    allSucceeded = !!sent && allSucceeded;
                 }
             } else {
                 for (let i = 0; i < items.length; i++) {
-                    const sent = await transmitOptimisticUpload(
+                    await transmitOptimisticUpload(
                         items[i], i === 0 ? caption : '', form, sendOpts);
-                    allSucceeded = !!sent && allSucceeded;
                 }
             }
-            completedAll = allSucceeded;
         } finally {
-            if (completedAll) {
-                clearComposerDraftIfUnchanged(draftAtSend);
-            } else if (draftAtSend && form.isConnected) {
-                const currentText = form.querySelector('#composer-text');
-                // Загрузка не удалась: возвращаем подпись в поле, если за
-                // это время пользователь не начал набирать новый текст.
-                if (currentText && !currentText.value) {
-                    currentText.value = draftAtSend.text;
-                    syncComposerTextState(currentText);
-                }
-            }
-            delete form.dataset.mediaDraftPending;
             clearOutgoingActivity();
         }
     }
@@ -11755,6 +12146,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             event.preventDefault();
             const sendKey = row.dataset.clientSendKey || '';
             if (sendKey) activeUploads.delete(sendKey);
+            if (sendKey) window.synapseOutgoing.finish(sendKey, {dismissed:true});
             row.remove();
             return;
         }
@@ -11773,6 +12165,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 button.disabled = false;
                 return;
             }
+            window.synapseOutgoing.finish(sendKey, {delivery_status:'sending'});
             if (local.albumItems && local.albumItems.length >= 2) {
                 await transmitOptimisticAlbum(
                     local.albumItems,
@@ -11797,10 +12190,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 data.detail || data.error || ('HTTP ' + response.status));
             const failed = data.delivery_status === 'failed';
             row.classList.toggle('delivery-failed', failed);
-            row.classList.toggle('pending', !failed);
+            row.classList.toggle('pending', !failed && !data.already_sent);
             const state = row.querySelector('.upload-state');
             if (state) state.outerHTML = deliveryStatusHtml({
-                delivery_status: failed ? 'failed' : 'sending',
+                delivery_status: data.already_sent ? 'sent'
+                    : (failed ? 'failed' : 'sending'),
                 delivery_error: data.delivery_error || '',
             });
             pollMessages();
@@ -12301,7 +12695,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         return modal;
     }
 
-    function openImageEditor(file) {
+    function openImageEditor(file, mode) {
+        if (mediaDraftModal && mediaDraftModal.classList.contains('photo-draft')) {
+            return window.contactsEditor.open(file, mode || 'crop', MAX_UPLOAD_BYTES);
+        }
         return new Promise((resolve) => {
             const modal = ensureImageEditorModal();
             const canvas = modal.querySelector('.image-editor-canvas');
@@ -12674,6 +13071,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         mediaDraftModal = document.createElement('div');
         mediaDraftModal.id = 'media-draft-modal';
         mediaDraftModal.className = 'media-draft-modal';
+        if (window.contactsEditor && window.contactsEditor.mobile()) {
+            window.contactsEditor.mount(mediaDraftModal);
+            document.body.appendChild(mediaDraftModal);
+            return mediaDraftModal;
+        }
         mediaDraftModal.innerHTML =
             '<div class="media-draft-shell" role="dialog" aria-modal="true">'
             + '<div class="media-draft-head">'
@@ -12707,6 +13109,10 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             return '<video class="' + cls + '" src="' + item.url
                 + '" muted playsinline preload="metadata"></video>';
         }
+        if (!isEditableImage(item.file)) {
+            return '<span class="md-empty">' + window.synapseIcon('file')
+                + ' ' + escapeHtml(item.file.name) + '</span>';
+        }
         return '<img class="' + cls + '" src="' + item.url + '" alt="">';
     }
 
@@ -12729,6 +13135,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             + ' data-media-thumb="' + idx + '">'
             + mediaElement(item, 'md-thumb') + '</button>').join('');
         thumbs.hidden = pendingFiles.length <= 1;
+        if (modal.classList.contains('photo-draft')) {
+            const name = feed.querySelector('.feed-header .fw-semibold');
+            window.contactsEditor.refresh(modal, pendingFiles, mediaDraftIndex,
+                name && name.textContent.trim(), MAX_UPLOAD_BYTES);
+        }
         const caption = modal.querySelector('[data-media-caption]');
         if (caption && document.activeElement !== caption) {
             caption.value = ta ? ta.value : '';
@@ -12745,22 +13156,21 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     function closeMediaDraft() {
         if (mediaDraftModal) {
             mediaDraftModal.classList.remove('open');
+            if (mediaDraftModal.classList.contains('photo-draft')) {
+                window.contactsEditor.close(mediaDraftModal);
+            }
         }
     }
 
-    async function editCurrentMediaDraft() {
+    async function editCurrentMediaDraft(mode) {
         const item = pendingFiles[mediaDraftIndex];
         if (!item || !isEditableImage(item.file)) return;
-        const edited = await openImageEditor(item.file);
-        if (!edited) {
-            showMediaDraft();
-            return;
-        }
+        const edited = await openImageEditor(item.file, mode);
+        if (!edited || item !== pendingFiles[mediaDraftIndex]) return;
         URL.revokeObjectURL(item.url);
         pendingFiles[mediaDraftIndex] = {
-            file: edited,
+            ...item, file: edited, prepared: false,
             url: URL.createObjectURL(edited),
-            sendKey: item.sendKey,
         };
         showMediaDraft();
         showPreview();
@@ -12781,7 +13191,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         showPreview();
         const caption = mediaDraftModal
             && mediaDraftModal.querySelector('[data-media-caption]');
-        if (caption) caption.focus();
+        if (caption && !mediaDraftModal.classList.contains('photo-draft')) caption.focus();
     }
 
     async function attachFile(file) {
@@ -12903,7 +13313,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!replyTarget) { box.hidden = true; box.innerHTML = ''; return; }
         box.innerHTML =
             '<div class="cr-body">'
-            + '<span class="cr-author">В ответ · '
+            + '<span class="cr-author">' + (replyTarget.quote ? 'Цитата' : 'В ответ') + ' · '
             + escapeHtml(replyTarget.author) + '</span>'
             + '<span class="cr-text">' + escapeHtml(replyTarget.text) + '</span>'
             + '</div>'
@@ -12911,11 +13321,12 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             + 'title="Отменить ответ">' + window.synapseIcon('close') + '</button>';
         box.hidden = false;
     }
-    function setReply(messageId, author, text) {
+    function setReply(messageId, author, text, isQuote = false) {
         replyTarget = {
             id: messageId,
             author: author || 'сообщение',
-            text: (text || '').slice(0, 200) || 'Вложение',
+            text: isQuote ? text : (text || '').slice(0, 200) || 'Вложение',
+            quote: isQuote ? text : '',
         };
         renderReplyBanner();
         const ta = feed.querySelector('#composer-text');
@@ -12927,6 +13338,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
     // Вызывается из меню сообщения (отдельный IIFE).
     window.__skillwoodSetReply = setReply;
+
+    function commitMediaSelection() {
+        pendingFiles = pendingFiles.filter(item => {
+            if (!item.excluded) return true;
+            URL.revokeObjectURL(item.url);
+            return false;
+        });
+        showPreview();
+        refreshComposerSendState();
+    }
 
     document.addEventListener('click', async function(e) {
         if (!mediaDraftModal || !mediaDraftModal.contains(e.target)) return;
@@ -12960,20 +13381,28 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const action = e.target.closest('[data-media-action]');
         if (!action) return;
         const act = action.dataset.mediaAction;
-        if (act === 'cancel') {
+        if (act === 'select' || act === 'hd') {
+            const item = pendingFiles[mediaDraftIndex];
+            const flag = act === 'hd' ? 'hd' : 'excluded';
+            item[flag] = !item[flag];
+            showMediaDraft();
+        } else if (act === 'back') {
+            commitMediaSelection();
+            closeMediaDraft();
+        } else if (act === 'cancel') {
             e.preventDefault();
             clearPreview();
         } else if (act === 'add') {
             e.preventDefault();
-            const inp = feed.querySelector('#composer-file');
-            if (inp) inp.click();
+            openAttachments();
         } else if (act === 'send') {
             e.preventDefault();
+            commitMediaSelection();
             const form = feed.querySelector('#composer');
             if (form) await sendFiles(form);
         } else if (act === 'edit') {
             e.preventDefault();
-            await editCurrentMediaDraft();
+            await editCurrentMediaDraft(action.dataset.tool);
         }
     });
 
@@ -13010,6 +13439,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         scheduleComposerDraftSave(form);
     });
 
+    function openAttachments() {
+        const form = feed.querySelector('#composer');
+        if (!form || form.dataset.sending === '1') return;
+        if (window.contactsAttachments?.mobile()) {
+            window.contactsAttachments.open(form, attachFiles);
+        } else {
+            form.querySelector('#composer-file')?.click();
+        }
+    }
+
     // Кнопка «прикрепить» открывает выбор файла; «×» убирает выбранное.
     feed.addEventListener('click', function(e) {
         const send = e.target.closest('#composer-send');
@@ -13021,12 +13460,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             return;
         }
         if (e.target.closest('#composer-attach')) {
-            const form = e.target.closest('#composer');
-            if (form && form.dataset.sending === '1') return;
-            const inp = feed.querySelector('#composer-file');
-            if (inp) inp.click();
+            openAttachments();
         } else if (e.target.closest('.cp-remove')) {
             clearPreview();
+        } else if (e.target.closest('#composer-preview') && pendingFiles.length) {
+            showMediaDraft();
         } else if (e.target.closest('.cr-remove')) {
             clearReply();
         } else if (e.target.closest('.cf-remove')) {
@@ -13035,6 +13473,17 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     });
 
     feed.addEventListener('click', async function(e) {
+        const search = e.target.closest('.channel-notice .cn-search');
+        if (search) return window.mobileChats.contact(currentContactId, 'search');
+        const share = e.target.closest('.channel-forward');
+        if (share) {
+            const post = share.closest('.media-album,.bubble-row');
+            const rows = post.matches('.media-album') ? post.querySelectorAll('.bubble-row') : [post];
+            const ids = Array.from(rows, row => row.dataset.messageId);
+            return window.openForwardModal(ids.length === 1 ? ids[0] : ids, {
+                author:feed.querySelector('.fw-semibold')?.textContent,
+                text:post.querySelector('.text')?.textContent || 'Публикация'});
+        }
         const btn = e.target.closest('.channel-notice .cn-toggle');
         if (!btn) return;
         const box = btn.closest('.channel-notice');
@@ -13054,8 +13503,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 return;
             }
             btn.dataset.muted = d.muted ? '1' : '0';
-            btn.innerHTML = window.synapseIcon(d.muted ? 'bell' : 'bell-off')
-                + (d.muted ? ' Включить уведомления' : ' Выключить уведомления');
+            btn.textContent = d.muted ? 'Включить звук' : 'Убрать звук';
+            if (d.tg_synced === false) window.mobileChats?.toast('Звук изменён только в Synapse');
             if (window.refreshContactsNow) window.refreshContactsNow();
         } catch (err) {
             alert('Сеть недоступна — уведомления не изменены.');
@@ -13215,7 +13664,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         // нет — пин-бар закрепов не имеет смысла. Закрепы относятся к
         // конкретной теме / обычному чату.
         const header = feed.querySelector('.feed-header');
-        if (header && header.dataset.isForum === '1'
+        if (!header) return;
+        if (header.dataset.isForum === '1'
                 && !header.dataset.topicId) return;
         // Защита от выхода за пределы (после смены контакта / пересчёта).
         if (pinnedIndex < 0) pinnedIndex = pinnedTopics.length - 1;
@@ -13258,47 +13708,69 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     // листает закрепы: один клик — перейти к следующему, прокрутка к нему.
     let pinnedList = [];     // [{id, text, author}]
     let pinnedListIdx = 0;
+    let pinnedBar = null, pinnedScope = '', pinnedPreview = '';
+    function pinnedChatKey() {
+        return JSON.stringify([currentContactId, currentMessenger, currentTopicId]);
+    }
     function renderPinnedBar() {
-        const old = feed.querySelector('.pinned-bar');
-        if (old) old.remove();
-        if (!pinnedList.length) return;
-        // На «обзоре» форум-чата (без открытой темы) ленты нет — плашка
-        // не нужна.
         const header = feed.querySelector('.feed-header');
-        if (header && header.dataset.isForum === '1'
-                && !header.dataset.topicId) return;
+        if (!pinnedList.length || !header ||
+                (header.dataset.isForum === '1' && !header.dataset.topicId)) {
+            pinnedBar?.remove();
+            pinnedBar = null;
+            pinnedPreview = '';
+            return;
+        }
         if (pinnedListIdx >= pinnedList.length) pinnedListIdx = 0;
         const cur = pinnedList[pinnedListIdx];
-        const bar = document.createElement('div');
-        bar.className = 'pinned-bar';
-        bar.dataset.pinnedId = cur.id;
-        bar.innerHTML =
-            '<span class="pb-ico">' + window.synapseIcon('pin') + '</span>'
-            + '<div class="pb-body">'
-            +   '<div class="pb-label">Закреплённое '
-            +     (pinnedList.length > 1
-                    ? (pinnedListIdx + 1) + '/' + pinnedList.length
-                    : 'сообщение')
-            +   '</div>'
-            +   '<div class="pb-text">'
-            +     '<b>' + escapeHtml(cur.author || '') + ':</b> '
-            +     escapeHtml(cur.text || '')
-            +   '</div>'
-            + '</div>'
-            + (pinnedList.length > 1
-                ? '<span class="pb-count">' + pinnedList.length + '</span>'
-                : '');
-        if (header && header.nextSibling) {
-            feed.insertBefore(bar, header.nextSibling);
-        } else if (header) {
-            header.parentNode.appendChild(bar);
-        } else {
-            feed.insertBefore(bar, feed.firstChild);
+        const multiple = pinnedList.length > 1;
+        const label = 'Закреплённое ' + (multiple
+            ? (pinnedListIdx + 1) + '/' + pinnedList.length : 'сообщение');
+        const author = header.dataset.chatType === 'channel' ? '' : cur.author || '';
+        const text = cur.text || (cur.thumbnail ? 'Фото' : 'Вложение');
+        const preview = JSON.stringify([String(cur.id), label, author, text, cur.thumbnail || '']);
+        if (!pinnedBar) {
+            pinnedBar = document.createElement('div');
+            pinnedBar.className = 'pinned-bar';
+            pinnedBar.innerHTML = '<button type="button" class="pb-ico">'
+                + window.synapseIcon('pin') + '</button>'
+                + '<div class="pb-body"><div class="pb-label"></div><div class="pb-text"></div></div>';
         }
+        const bar = pinnedBar;
+        if (preview !== pinnedPreview) {
+            bar.dataset.pinnedId = cur.id;
+            const icon = bar.querySelector('.pb-ico');
+            icon.classList.toggle('pb-next', multiple);
+            icon.setAttribute('aria-label', multiple ? 'Следующий закреп' : 'Перейти к закрепу');
+            const body = bar.querySelector('.pb-body');
+            const thumb = bar.querySelector('.pb-thumb');
+            if (!cur.thumbnail) thumb?.remove();
+            else if (thumb?.getAttribute('src') !== cur.thumbnail) {
+                const img = document.createElement('img');
+                img.className = 'pb-thumb';
+                img.alt = '';
+                img.onerror = () => img.remove();
+                img.src = cur.thumbnail;
+                thumb?.remove();
+                body.before(img);
+            }
+            body.querySelector('.pb-label').textContent = label;
+            body.querySelector('.pb-text').innerHTML =
+                (author ? '<b>' + escapeHtml(author) + ':</b> ' : '') + escapeHtml(text);
+            if (pinnedPreview && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                body.animate?.([{opacity: .65}, {opacity: 1}], {duration: 140, easing: 'ease-out'});
+            }
+            pinnedPreview = preview;
+        }
+        if (bar.parentNode !== feed) header.after(bar);
     }
     function setPinnedMessages(arr) {
-        pinnedList = Array.isArray(arr) ? arr : [];
-        pinnedListIdx = 0;
+        const next = Array.isArray(arr) ? arr : [];
+        const scope = pinnedChatKey();
+        const current = scope === pinnedScope ? pinnedList[pinnedListIdx]?.id : null;
+        pinnedScope = scope;
+        pinnedList = next;
+        pinnedListIdx = Math.max(0, next.findIndex(item => String(item.id) === String(current)));
         renderPinnedBar();
     }
     // Клик по плашке — прыжок к закреплённому, потом сдвиг индекса
@@ -13308,10 +13780,16 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!bar) return;
         e.preventDefault(); e.stopPropagation();
         const cur = pinnedList[pinnedListIdx];
-        if (cur) revealMessage(cur.id);
         if (pinnedList.length > 1) {
             pinnedListIdx = (pinnedListIdx + 1) % pinnedList.length;
             renderPinnedBar();
+        }
+        if (cur && !e.target.closest('.pb-next')) {
+            if (reading && !feed.querySelector('.bubble-row[data-message-id="' + cur.id + '"]')) {
+                openContact(currentContactId, currentMessenger, {
+                    replace:true, scrollToMessageId:cur.id, topicId:currentTopicId, skipChannelSync:true,
+                });
+            } else revealMessage(cur.id);
         }
     });
 
@@ -13520,7 +13998,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             e.stopPropagation();
             const tid = item.dataset.topicId;
             if (tid && currentContactId != null) {
-                openContact(currentContactId, currentMessenger, {topicId: tid});
+                openContact(currentContactId, currentMessenger, {topicId: tid, keepPendingForward: true});
             }
             return;
         }
@@ -13529,7 +14007,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             e.preventDefault();
             e.stopPropagation();
             if (currentContactId != null) {
-                openContact(currentContactId, currentMessenger, {topicId: null});
+                if (history.state?.forum) history.back();
+                else openContact(currentContactId, currentMessenger, {topicId: null, replace: true});
             }
             return;
         }
@@ -13647,6 +14126,26 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     if (currentContactId) {
         currentMessenger = messengerFromUrl();
         currentTopicId = topicIdFromUrl();
+        if (feed.querySelector('[data-is-forum="1"]')) {
+            // Direct links need the same two history entries as a list tap.
+            const id = currentContactId, topicId = currentTopicId;
+            const base = archiveMode ? '?archived=1' : '';
+            history.replaceState({contactId:null}, '', '/contacts' + base);
+            if (topicId) history.pushState({contactId:id, messenger:'Telegram', forum:true},
+                '', '/contacts/' + id + base + (base ? '&' : '?') + 'm=Telegram');
+            document.addEventListener('DOMContentLoaded', () => openContact(id, 'Telegram', {topicId}));
+            return;
+        }
+        if (matchMedia('(max-width:767.98px)').matches) {
+            const id = currentContactId;
+            const service = currentMessenger || initialFeedHeader?.dataset.service;
+            document.addEventListener('DOMContentLoaded', () => {
+                if (!navToken) openContact(id, service, {
+                    replace:true, scrollToMessageId: location.hash.match(/^#msg-(\d+)$/)?.[1],
+                });
+            });
+            return;
+        }
         restoreComposerDraft(feed.querySelector('#composer'));
         history.replaceState(
             {contactId: String(currentContactId),
@@ -13695,6 +14194,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     }
 
     function basePlaceholder() {
+        if (!archiveMode && window.mobileChats?.active()) return 'Поиск';
         return 'Поиск по контактам и сообщениям…';
     }
 
@@ -13718,6 +14218,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     window.syncContactNewChatButton = function() {
         if (!newChatBtn) return;
+        if (window.mobileChats?.active() && (archiveMode || input.closest('.mob-searching'))) return;
         const source = activeNewChatSource();
         newChatBtn.hidden = !source;
         newChatBtn.title = source === 'Telegram'
@@ -13730,6 +14231,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     };
 
     function applyFilter() {
+        // The mobile search panel has its own results and scroll position.
+        if (window.mobileChats?.active() && input.closest('.mob-searching')) return;
         const q = query;
         list.querySelectorAll('.contact-row-wrap').forEach(w => {
             if (!q) { w.style.display = ''; return; }
@@ -13777,17 +14280,22 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     function renderResults(matches, q) {
         if (!resultsBox) return;
-        if (!matches.length) {
+        const chatHits = window.mobileChats?.archiveNameResults?.(q) || '';
+        if (!matches.length && !chatHits) {
+            if (document.querySelector('.mob-searching #mob-search-chats button')) return closeResults();
             resultsBox.innerHTML =
                 '<div class="sr-empty">Ничего не нашлось</div>';
             resultsBox.classList.add('open');
             return;
         }
-        resultsBox.innerHTML = matches.map(m => {
+        const heading = archiveMode && matches.length && window.mobileChats?.active()
+            ? '<div class="archive-divider">Сообщения</div>' : '';
+        resultsBox.innerHTML = chatHits + heading + matches.map(m => {
             const meta = (m.messenger || '') + (m.time ? ' · ' + escHtml(m.time) : '');
             return '<div class="search-result"'
                  + ' data-contact-id="' + m.contact_id + '"'
                  + ' data-message-id="' + m.message_id + '"'
+                 + ' data-topic-id="' + (Number(m.topic_id) || '') + '"'
                  + ' data-messenger="' + escHtml(m.messenger || '') + '">'
                  + '<div class="sr-head">'
                  +   '<span class="sr-name">' + escHtml(m.contact_name) + '</span>'
@@ -13928,7 +14436,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 matches.push(...(data.matches || []).slice(0, 30 - matches.length));
                 before = data.next_before;
                 if (!matches.length && before && resultsBox) {
-                    resultsBox.innerHTML = '<div class="sr-empty">Ищу в старых сообщениях…</div>';
+                    resultsBox.innerHTML = (window.mobileChats?.archiveNameResults?.(q) || '')
+                        + '<div class="sr-empty">Ищу в старых сообщениях…</div>';
                     resultsBox.classList.add('open');
                 } else if (matches.length !== previous || !previous) {
                     renderResults(matches, q);
@@ -13937,7 +14446,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             } while (before && matches.length < 30);
         } catch (e) {
             if (my === token && resultsBox) {
-                resultsBox.innerHTML =
+                resultsBox.innerHTML = (window.mobileChats?.archiveNameResults?.(q) || '') +
                     '<div class="sr-empty">Не удалось завершить поиск по сообщениям.</div>';
                 resultsBox.classList.add('open');
             }
@@ -14069,7 +14578,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             serverIds = null;
             applyFilter();
             if (window.openContactSPA) {
-                window.openContactSPA(cid, messenger, {scrollToMessageId: mid});
+                window.openContactSPA(cid, messenger, {
+                    fromSearch:true, topicId:row.dataset.topicId || null, scrollToMessageId:mid
+                });
             } else {
                 window.location = '/contacts/' + cid
                     + (messenger ? '?m=' + encodeURIComponent(messenger) : '')
@@ -14080,6 +14591,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     // Закрытие при клике вне.
     document.addEventListener('click', (e) => {
         if (!resultsBox) return;
+        if (e.target.closest('.mob-searching #mob-search-panel')) return;
         if (resultsBox.contains(e.target) || e.target === input
                 || e.target === newChatBtn) return;
         cancelMessageSearch();
@@ -14643,14 +15155,19 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (!startComposerSend(form)) return;
         const fd = new FormData();
         fd.append('sticker_id', stickerId);
-        fd.append('client_send_key', makeClientSendKey('sticker'));
+        if (form.dataset.topicId) fd.append('topic_id', form.dataset.topicId);
+        const sendKey = makeClientSendKey('sticker');
+        fd.append('client_send_key', sendKey);
         const messenger = form.dataset.messenger || '';
         if (messenger) fd.append('messenger', messenger);
         if (button) button.disabled = true;
         try {
+            window.synapseOutgoing.start(contactId, sendKey, 'Стикер');
             const r = await fetch('/contacts/' + contactId + '/send-sticker',
                 {method: 'POST', body: fd, credentials: 'same-origin'});
             const data = await r.json().catch(() => ({}));
+            window.synapseOutgoing.finish(sendKey, r.ok && data.ok
+                ? data : {delivery_status:'failed'});
             if (!r.ok || !data.ok) {
                 alert('Не удалось отправить стикер: '
                     + (data.detail || data.error || ('HTTP ' + r.status)));
@@ -14662,7 +15179,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                 window.__skillwoodPollMessages();
             }
         } catch (err) {
-            alert('Сеть недоступна — стикер не отправлен.');
+            window.synapseOutgoing.finish(sendKey, {delivery_status:'unknown'});
+            alert('Сеть недоступна. Отправка стикера не подтверждена.');
         } finally {
             if (button) button.disabled = false;
             finishComposerSend(form);
@@ -14730,675 +15248,8 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 })();
 </script>
 
-<script>
-// --- Микрофон: голосовые через MediaRecorder.
-//     Удержание записывает, свайп вверх закрепляет запись, в закреплённом
-//     режиме можно остановиться на предпросмотр, вырезать края, продолжить
-//     или удалить черновик.
-(function() {
-    let recorder = null;
-    let chunks = [];
-    let segments = [];
-    let stream = null;
-    let activeForm = null;
-    let activeBtn = null;
-    let locked = false;
-    let pointerStart = null;
-    let elapsedMs = 0;
-    let startedAt = 0;
-    let tickTimer = null;
-    let previewBlob = null;
-    let previewUrl = null;
-    let previewDuration = 0;
-    let trimStart = 0;
-    let trimEnd = 0;
-    let trimDrag = null;
-    let pressTimer = null;
-    let pendingPress = null;
-    let captureMode = 'voice';
-    let voiceSending = false;
-
-    const LOCK_Y = 56;
-    const CANCEL_X = 92;
-    const HOLD_TO_RECORD_MS = 260;
-    const MIC_ICON =
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"'
-        + ' stroke="currentColor" stroke-width="2" stroke-linecap="round"'
-        + ' stroke-linejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3'
-        + ' 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"></path><path d="M19 10v2'
-        + 'a7 7 0 0 1-14 0v-2"></path><line x1="12" y1="19" x2="12"'
-        + ' y2="23"></line><line x1="8" y1="23" x2="16" y2="23">'
-        + '</line></svg>';
-    const VIDEO_NOTE_ICON =
-        '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"'
-        + ' stroke="currentColor" stroke-width="2" stroke-linecap="round"'
-        + ' stroke-linejoin="round"><circle cx="12" cy="12" r="8"></circle>'
-        + '<circle cx="12" cy="12" r="3"></circle></svg>';
-
-    try {
-        captureMode = localStorage.getItem('skillwood:capture-mode') || 'voice';
-    } catch (_) {
-        captureMode = 'voice';
-    }
-    if (captureMode !== 'video') captureMode = 'voice';
-
-    function saveCaptureMode() {
-        try { localStorage.setItem('skillwood:capture-mode', captureMode); }
-        catch (_) {}
-    }
-
-    function syncVoiceButton(btn) {
-        if (!btn) return;
-        const isVideo = captureMode === 'video';
-        btn.innerHTML = isVideo ? VIDEO_NOTE_ICON : MIC_ICON;
-        btn.classList.toggle('video-note-mode', isVideo);
-        btn.dataset.captureMode = captureMode;
-        btn.title = isVideo
-            ? 'Кружок (запись скоро появится)' : 'Удерживайте для голосового';
-        btn.setAttribute('aria-label', btn.title);
-    }
-
-    function syncVoiceButtons(root) {
-        (root || document).querySelectorAll('#composer-voice')
-            .forEach(syncVoiceButton);
-    }
-
-    function toggleCaptureMode(btn) {
-        if (activeForm || recorder) return;
-        captureMode = captureMode === 'voice' ? 'video' : 'voice';
-        saveCaptureMode();
-        syncVoiceButtons(document);
-        if (btn) syncVoiceButton(btn);
-    }
-
-    function clearPendingPress() {
-        if (pressTimer) clearTimeout(pressTimer);
-        pressTimer = null;
-        pendingPress = null;
-    }
-
-    function pickMime() {
-        if (!window.MediaRecorder) return '';
-        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-            return 'audio/webm;codecs=opus';
-        }
-        if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
-            return 'audio/ogg;codecs=opus';
-        }
-        if (MediaRecorder.isTypeSupported('audio/webm')) return 'audio/webm';
-        return '';
-    }
-
-    function fmt(ms) {
-        const total = Math.max(0, Math.floor(ms / 100));
-        const sec = Math.floor(total / 10);
-        const m = Math.floor(sec / 60);
-        const s = String(sec % 60).padStart(2, '0');
-        const d = total % 10;
-        return m + ':' + s + ',' + d;
-    }
-
-    function fmtSec(sec) {
-        return fmt(Math.max(0, sec || 0) * 1000);
-    }
-
-    function currentElapsed() {
-        if (recorder && recorder.state === 'recording') {
-            return elapsedMs + (Date.now() - startedAt);
-        }
-        return elapsedMs;
-    }
-
-    function updateTimer() {
-        const time = activeForm && activeForm.querySelector('.voice-rec-time');
-        if (time) time.textContent = fmt(currentElapsed());
-    }
-
-    function startTimer() {
-        stopTimer();
-        tickTimer = setInterval(updateTimer, 100);
-        updateTimer();
-    }
-
-    function stopTimer() {
-        if (tickTimer) clearInterval(tickTimer);
-        tickTimer = null;
-    }
-
-    function ensurePanel() {
-        if (!activeForm) return null;
-        let panel = activeForm.querySelector('.voice-rec-panel');
-        if (!panel) {
-            panel = document.createElement('div');
-            panel.className = 'voice-rec-panel';
-            activeForm.insertBefore(panel, activeForm.firstChild);
-        }
-        activeForm.classList.add('voice-active');
-        return panel;
-    }
-
-    function stopStream() {
-        if (stream) {
-            stream.getTracks().forEach(t => t.stop());
-            stream = null;
-        }
-    }
-
-    function revokePreview() {
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = null;
-        previewBlob = null;
-        previewDuration = 0;
-    }
-
-    function cleanupUi() {
-        stopTimer();
-        if (window.__skillwoodClearOutgoingActivity) {
-            window.__skillwoodClearOutgoingActivity();
-        }
-        if (activeBtn) {
-            activeBtn.classList.remove('recording');
-            syncVoiceButton(activeBtn);
-        }
-        if (activeForm) {
-            activeForm.classList.remove('voice-active');
-            const panel = activeForm.querySelector('.voice-rec-panel');
-            if (panel) panel.remove();
-        }
-        revokePreview();
-        activeBtn = null;
-        activeForm = null;
-        locked = false;
-        pointerStart = null;
-        elapsedMs = 0;
-        chunks = [];
-        segments = [];
-        trimStart = 0;
-        trimEnd = 0;
-        trimDrag = null;
-    }
-
-    function renderRecording() {
-        const panel = ensurePanel();
-        if (!panel) return;
-        const hint = locked
-            ? 'Запись закреплена'
-            : 'Вверх — закрепить, влево — отменить';
-        const actions = locked
-            ? '<button type="button" class="voice-action danger"'
-                + ' data-voice-action="cancel" title="Удалить">' + window.synapseIcon('trash') + '</button>'
-              + '<button type="button" class="voice-action"'
-                + ' data-voice-action="preview" title="Пауза">' + window.synapseIcon('pause') + '</button>'
-              + '<button type="button" class="voice-action primary"'
-                + ' data-voice-action="send" title="Отправить">' + window.synapseIcon('send') + '</button>'
-            : '<button type="button" class="voice-action"'
-                + ' data-voice-action="lock" title="Закрепить">' + window.synapseIcon('lock') + '</button>';
-        panel.innerHTML =
-            '<span class="voice-rec-dot"></span>'
-            + '<span class="voice-rec-time">' + fmt(currentElapsed()) + '</span>'
-            + '<span class="voice-rec-hint">' + hint + '</span>'
-            + '<span class="voice-rec-actions">' + actions + '</span>';
-    }
-
-    function updateTrimLabel() {
-        if (!activeForm) return;
-        const label = activeForm.querySelector('.voice-trim-label');
-        const track = activeForm.querySelector('[data-voice-trim-track]');
-        const windowEl = activeForm.querySelector('[data-voice-trim-window]');
-        const startHandle = activeForm.querySelector('[data-voice-handle="start"]');
-        const endHandle = activeForm.querySelector('[data-voice-handle="end"]');
-        const dur = Math.max(0.1, previewDuration || currentElapsed() / 1000);
-        const minGap = Math.min(0.2, dur * .5);
-        trimStart = Math.max(0, Math.min(trimStart, dur));
-        trimEnd = Math.max(trimStart + minGap, Math.min(trimEnd || dur, dur));
-        if (trimEnd > dur) {
-            trimEnd = dur;
-            trimStart = Math.max(0, trimEnd - minGap);
-        }
-        if (label) label.textContent = fmtSec(trimStart)
-            + ' — ' + fmtSec(trimEnd);
-        if (!track || !windowEl || !startHandle || !endHandle) return;
-        const left = (trimStart / dur) * 100;
-        const right = (trimEnd / dur) * 100;
-        windowEl.style.left = left + '%';
-        windowEl.style.width = Math.max(0, right - left) + '%';
-        startHandle.style.left = left + '%';
-        endHandle.style.left = right + '%';
-    }
-
-    function renderPreview() {
-        const panel = ensurePanel();
-        if (!panel || !previewUrl) return;
-        const dur = Math.max(0.1, previewDuration || currentElapsed() / 1000);
-        trimStart = 0;
-        trimEnd = dur;
-        panel.innerHTML =
-            '<button type="button" class="voice-action danger"'
-                + ' data-voice-action="cancel" title="Удалить">' + window.synapseIcon('trash') + '</button>'
-            + '<audio class="voice-preview-audio" controls preload="metadata"'
-                + ' src="' + previewUrl + '"></audio>'
-            + '<span class="voice-rec-actions">'
-                + '<button type="button" class="voice-action"'
-                    + ' data-voice-action="resume" title="Продолжить">' + window.synapseIcon('mic') + '</button>'
-                + '<button type="button" class="voice-action primary"'
-                    + ' data-voice-action="send" title="Отправить">' + window.synapseIcon('send') + '</button>'
-            + '</span>'
-            + '<div class="voice-trim">'
-                + '<div class="voice-trim-track" data-voice-trim-track>'
-                    + '<span class="voice-trim-window"'
-                        + ' data-voice-trim-window></span>'
-                    + '<button type="button" class="voice-trim-handle"'
-                        + ' data-voice-handle="start"'
-                        + ' title="Обрезать начало"></button>'
-                    + '<button type="button" class="voice-trim-handle"'
-                        + ' data-voice-handle="end"'
-                        + ' title="Обрезать конец"></button>'
-                + '</div>'
-                + '<span class="voice-trim-label"></span>'
-            + '</div>';
-        const audio = panel.querySelector('audio');
-        if (audio) {
-            audio.addEventListener('loadedmetadata', () => {
-                if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
-                previewDuration = audio.duration;
-                trimStart = 0;
-                trimEnd = audio.duration;
-                updateTrimLabel();
-            }, {once: true});
-        }
-        updateTrimLabel();
-    }
-
-    async function startRecorderSegment() {
-        if (!activeForm) return false;
-        if (recorder) return;
-        try {
-            stream = await navigator.mediaDevices.getUserMedia({audio: true});
-        } catch (err) {
-            await (window.confirmDialog || (() => Promise.resolve()))({
-                title: 'Нет доступа к микрофону',
-                text: 'Браузер не дал разрешение на запись звука.',
-                okLabel: 'Закрыть', cancelLabel: 'Отмена',
-            });
-            cleanupUi();
-            return false;
-        }
-        if (!activeForm) {
-            stopStream();
-            return false;
-        }
-        chunks = [];
-        const mime = pickMime();
-        try {
-            recorder = mime ? new MediaRecorder(stream, {mimeType: mime})
-                            : new MediaRecorder(stream);
-        } catch (err) {
-            recorder = new MediaRecorder(stream);
-        }
-        recorder.addEventListener('dataavailable', (e) => {
-            if (e.data && e.data.size > 0) chunks.push(e.data);
-        });
-        recorder.start(250);
-        if (window.__skillwoodSetOutgoingActivity) {
-            window.__skillwoodSetOutgoingActivity(
-                captureMode === 'video'
-                    ? 'recording_video_note' : 'recording_voice', true);
-        }
-        startedAt = Date.now();
-        startTimer();
-        return true;
-    }
-
-    function stopRecorderSegment(keep) {
-        return new Promise((resolve) => {
-            const rec = recorder;
-            if (!rec) { resolve(null); return; }
-            if (rec.state === 'recording') {
-                elapsedMs += Date.now() - startedAt;
-            }
-            rec.addEventListener('stop', () => {
-                const type = rec.mimeType
-                    || (chunks[0] && chunks[0].type) || 'audio/webm';
-                const blob = new Blob(chunks, {type});
-                if (keep && blob.size > 0) segments.push(blob);
-                chunks = [];
-                recorder = null;
-                stopTimer();
-                stopStream();
-                if (window.__skillwoodClearOutgoingActivity) {
-                    window.__skillwoodClearOutgoingActivity();
-                }
-                resolve(blob);
-            }, {once: true});
-            try {
-                if (rec.state !== 'inactive') rec.stop();
-                else resolve(null);
-            } catch (err) {
-                recorder = null;
-                stopStream();
-                stopTimer();
-                resolve(null);
-            }
-        });
-    }
-
-    function mergedBlob() {
-        const usable = segments.filter(b => b && b.size > 0);
-        if (!usable.length) return null;
-        const type = usable[0].type || 'audio/webm';
-        return new Blob(usable, {type});
-    }
-
-    async function begin(btn, ev) {
-        if (recorder || activeForm) return;
-        const form = btn.closest('#composer');
-        if (!form) return;
-        activeForm = form;
-        activeBtn = btn;
-        locked = false;
-        pointerStart = ev ? {x: ev.clientX, y: ev.clientY,
-                             id: ev.pointerId} : null;
-        elapsedMs = 0;
-        segments = [];
-        revokePreview();
-        btn.classList.add('recording');
-        btn.title = 'Идёт запись';
-        renderRecording();
-        const ok = await startRecorderSegment();
-        if (!ok) return;
-        renderRecording();
-        if (ev && btn.setPointerCapture) {
-            try { btn.setPointerCapture(ev.pointerId); } catch (_) {}
-        }
-    }
-
-    async function cancel() {
-        await stopRecorderSegment(false);
-        cleanupUi();
-    }
-
-    async function preview() {
-        await stopRecorderSegment(true);
-        previewBlob = mergedBlob();
-        if (!previewBlob) { cleanupUi(); return; }
-        if (previewUrl) URL.revokeObjectURL(previewUrl);
-        previewUrl = URL.createObjectURL(previewBlob);
-        previewDuration = currentElapsed() / 1000;
-        renderPreview();
-    }
-
-    async function resume() {
-        if (!activeForm) return;
-        revokePreview();
-        locked = true;
-        renderRecording();
-        const ok = await startRecorderSegment();
-        if (ok) renderRecording();
-    }
-
-    function trimValues() {
-        if (!activeForm) return null;
-        return {start: trimStart, end: trimEnd};
-    }
-
-    function updateTrimFromPointer(ev) {
-        if (!activeForm || !trimDrag) return;
-        const track = activeForm.querySelector('[data-voice-trim-track]');
-        if (!track) return;
-        const rect = track.getBoundingClientRect();
-        const dur = Math.max(0.1, previewDuration || currentElapsed() / 1000);
-        const ratio = Math.max(0, Math.min(1,
-            (ev.clientX - rect.left) / Math.max(1, rect.width)));
-        const value = ratio * dur;
-        const minGap = Math.min(0.2, dur * .5);
-        if (trimDrag === 'start') {
-            trimStart = Math.max(0, Math.min(value, trimEnd - minGap));
-            const audio = activeForm.querySelector('.voice-preview-audio');
-            if (audio) {
-                try { audio.currentTime = trimStart; } catch (_) {}
-            }
-        } else {
-            trimEnd = Math.min(dur, Math.max(value, trimStart + minGap));
-        }
-        updateTrimLabel();
-    }
-
-    async function trimVoiceBlob(blob, start, end) {
-        if (!blob || end <= start + 0.15) return blob;
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC || !window.MediaRecorder) return blob;
-        try {
-            const data = await blob.arrayBuffer();
-            const decodeCtx = new AC();
-            const decoded = await decodeCtx.decodeAudioData(data.slice(0));
-            if (decodeCtx.close) decodeCtx.close();
-            const duration = Math.min(decoded.duration, end) - start;
-            if (duration <= 0.15) return blob;
-            const ctx = new AC({sampleRate: decoded.sampleRate});
-            const dest = ctx.createMediaStreamDestination();
-            const source = ctx.createBufferSource();
-            source.buffer = decoded;
-            source.connect(dest);
-            const mime = pickMime();
-            const out = [];
-            const rec = mime ? new MediaRecorder(dest.stream, {mimeType: mime})
-                             : new MediaRecorder(dest.stream);
-            return await new Promise((resolve, reject) => {
-                rec.addEventListener('dataavailable', e => {
-                    if (e.data && e.data.size > 0) out.push(e.data);
-                });
-                rec.addEventListener('error', reject);
-                rec.addEventListener('stop', () => {
-                    if (ctx.close) ctx.close();
-                    resolve(new Blob(out, {
-                        type: rec.mimeType || mime || blob.type || 'audio/webm',
-                    }));
-                }, {once: true});
-                source.addEventListener('ended', () => {
-                    if (rec.state !== 'inactive') rec.stop();
-                }, {once: true});
-                rec.start();
-                source.start(0, start, duration);
-            });
-        } catch (err) {
-            return blob;
-        }
-    }
-
-    async function blobForSend() {
-        if (recorder) {
-            await stopRecorderSegment(true);
-        }
-        let blob = previewBlob || mergedBlob();
-        if (!blob) return null;
-        const tv = trimValues();
-        const dur = previewDuration || currentElapsed() / 1000;
-        if (tv && dur && (tv.start > 0.15 || tv.end < dur - 0.15)) {
-            blob = await trimVoiceBlob(blob, tv.start, tv.end || dur);
-        }
-        return blob;
-    }
-
-    async function sendCurrent() {
-        if (voiceSending) return;
-        const form = activeForm;
-        if (!form) return;
-        const startSend = window.__skillwoodStartComposerSend
-            || function() { return true; };
-        const finishSend = window.__skillwoodFinishComposerSend
-            || function() {};
-        const makeSendKey = window.__skillwoodMakeClientSendKey
-            || function(kind) { return 'web:' + kind + ':' + Date.now(); };
-        if (!startSend(form)) return;
-        voiceSending = true;
-        const panel = form.querySelector('.voice-rec-panel');
-        if (panel) {
-            panel.querySelectorAll('button').forEach(b => { b.disabled = true; });
-        }
-        let released = false;
-        try {
-            const hint = panel && panel.querySelector('.voice-rec-hint');
-            if (hint) hint.textContent = 'Подготавливаем голосовое…';
-            const blob = await blobForSend();
-            if (!blob) return;
-            // Панель записи исчезает сразу. Дальше пользователь видит
-            // голосовое прямо в чате со спиннером/процентом загрузки.
-            cleanupUi();
-            finishSend(form);
-            released = true;
-            voiceSending = false;
-            Promise.resolve(sendVoice(
-                form, blob, makeSendKey('voice'))).catch(() => {});
-        } finally {
-            if (!released) finishSend(form);
-            voiceSending = false;
-            if (activeForm) cleanupUi();
-        }
-    }
-
-    async function sendVoice(form, blob, sendKey) {
-        if (!form) return;
-        if (window.__skillwoodQueueVoiceUpload) {
-            return window.__skillwoodQueueVoiceUpload(form, blob, sendKey);
-        }
-        const contactId = form.dataset.contactId;
-        if (!contactId) return;
-        const fd = new FormData();
-        const ext = (blob.type.includes('ogg') ? 'ogg'
-                     : (blob.type.includes('wav') ? 'wav' : 'webm'));
-        fd.append('file', blob, 'voice.' + ext);
-        fd.append('voice', '1');
-        if (sendKey) fd.append('client_send_key', sendKey);
-        const m = form.dataset.messenger || '';
-        if (m) fd.append('messenger', m);
-        try {
-            await fetch('/contacts/' + contactId + '/send', {
-                method: 'POST', credentials: 'same-origin', body: fd,
-            });
-            // Поллинг сам подтянет отправленное голосовое в ленту.
-        } catch (err) {
-            if (window.confirmDialog) {
-                window.confirmDialog({
-                    title: 'Не отправилось',
-                    text: 'Не удалось отправить голосовое. Попробуйте ещё.',
-                    okLabel: 'Закрыть', cancelLabel: 'Отмена',
-                });
-            }
-        }
-    }
-
-    document.addEventListener('pointerdown', (e) => {
-        const btn = e.target.closest('#composer-voice');
-        if (!btn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (activeForm || recorder) return;
-        syncVoiceButton(btn);
-        clearPendingPress();
-        const ev = {clientX: e.clientX, clientY: e.clientY,
-                    pointerId: e.pointerId};
-        pendingPress = {btn, event: ev, moved: false};
-        if (captureMode !== 'voice') return;
-        pressTimer = setTimeout(() => {
-            const info = pendingPress;
-            pendingPress = null;
-            pressTimer = null;
-            if (!info || captureMode !== 'voice') return;
-            begin(info.btn, info.event);
-        }, HOLD_TO_RECORD_MS);
-    });
-    document.addEventListener('pointermove', (e) => {
-        if (pendingPress && !activeForm) {
-            const dx0 = e.clientX - pendingPress.event.clientX;
-            const dy0 = e.clientY - pendingPress.event.clientY;
-            if (Math.hypot(dx0, dy0) > 14) pendingPress.moved = true;
-        }
-        if (!activeForm || !pointerStart || locked) return;
-        const dx = e.clientX - pointerStart.x;
-        const dy = e.clientY - pointerStart.y;
-        if (dy < -LOCK_Y) {
-            locked = true;
-            renderRecording();
-            return;
-        }
-        if (dx < -CANCEL_X) {
-            cancel();
-        }
-    });
-
-    document.addEventListener('pointerup', (e) => {
-        if (pendingPress && !activeForm) {
-            const info = pendingPress;
-            clearPendingPress();
-            e.preventDefault();
-            e.stopPropagation();
-            if (!info.moved) toggleCaptureMode(info.btn);
-            return;
-        }
-        if (!activeForm) return;
-        if (pointerStart && activeBtn && activeBtn.releasePointerCapture) {
-            try { activeBtn.releasePointerCapture(pointerStart.id); } catch (_) {}
-        }
-        pointerStart = null;
-        if (locked) return;
-        e.preventDefault();
-        e.stopPropagation();
-        sendCurrent();
-    });
-
-    document.addEventListener('click', (e) => {
-        const actionBtn = e.target.closest('[data-voice-action]');
-        if (!actionBtn) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const action = actionBtn.dataset.voiceAction;
-        if (action === 'lock') {
-            locked = true;
-            renderRecording();
-        } else if (action === 'cancel') {
-            cancel();
-        } else if (action === 'preview') {
-            preview();
-        } else if (action === 'resume') {
-            resume();
-        } else if (action === 'send') {
-            sendCurrent();
-        }
-    });
-
-    document.addEventListener('pointerdown', (e) => {
-        const handle = e.target.closest('[data-voice-handle]');
-        if (!handle) return;
-        e.preventDefault();
-        e.stopPropagation();
-        activeForm = handle.closest('#composer') || activeForm;
-        trimDrag = handle.dataset.voiceHandle;
-        updateTrimFromPointer(e);
-        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
-    });
-
-    document.addEventListener('pointermove', (e) => {
-        if (!trimDrag) return;
-        e.preventDefault();
-        updateTrimFromPointer(e);
-    });
-
-    document.addEventListener('pointerup', (e) => {
-        if (!trimDrag) return;
-        trimDrag = null;
-    });
-
-    document.addEventListener('pointercancel', (e) => {
-        if (pendingPress && !activeForm) clearPendingPress();
-        if (!trimDrag) return;
-        trimDrag = null;
-    });
-
-    window.__skillwoodCancelVoiceDraft = cancel;
-    window.__skillwoodSyncVoiceMode = syncVoiceButtons;
-    syncVoiceButtons(document);
-})();
-</script>
+<script src="{{ url_for('static', filename='contacts-round.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-voice.js') }}"></script>
 
 <script>
 // --- Профиль контакта: правая выезжающая панель ---
@@ -15867,6 +15718,11 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             // Грид-плитки: фото — превью, видео — иконка ▶ поверх плейсхолдера.
             const cells = items.map(it => {
                 const kind = it.kind || (bucket === 'photo' ? 'image' : 'video');
+                if (it.preview_url) {
+                    return '<div class="gallery-cell"><img src="' + escapeHtml(it.preview_url)
+                        + '" data-restore-url="/attachments/' + Number(it.id)
+                        + '/restore" loading="lazy" alt="Фото"></div>';
+                }
                 const unavailable = galleryUnavailableMedia(it, kind);
                 if (unavailable) {
                     return '<div class="gallery-cell remote"'
@@ -16023,11 +15879,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         if (cell) {
             // Фото → открыть в лайтбоксе. Видео → открыть конкретное
             // сообщение в чате (скролл к bubble), если оно в видимой ленте.
-            if (cell.dataset.full) {
-                const lb = document.getElementById('lightbox');
-                const img = document.getElementById('lb-img');
-                if (lb && img) { img.src = cell.dataset.full;
-                                 lb.classList.add('open'); }
+            if (cell.querySelector('img')) {
+                window.openSynapsePhotos(cell.querySelector('img'),
+                    cell.parentNode.querySelectorAll('.gallery-cell img'));
             } else if (cell.dataset.video) {
                 window.open(cell.dataset.video, '_blank');
             }
@@ -16185,6 +16039,18 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 })();
 </script>
 <script src="{{ url_for('static', filename='contacts-mobile.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-folders.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-reactions.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-search.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-ribbon.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-archive.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-compose.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-selection.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-player.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-story-viewer.js') }}"></script>
 <script src="{{ url_for('static', filename='contacts-profile.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-forum.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-reading.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-editor.js') }}"></script>
+<script src="{{ url_for('static', filename='contacts-attachments.js') }}"></script>
 {% endblock %}

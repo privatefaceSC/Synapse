@@ -54,6 +54,8 @@ class MessengerHandle(SqlAlchemyBase):
     tg_read_inbox_max_id = sqlalchemy.Column(sqlalchemy.BigInteger, nullable=True)
     # Тип Telegram-чата: 'private' / 'group' / 'channel'.
     tg_chat_type = sqlalchemy.Column(sqlalchemy.String, nullable=True)
+    tg_can_post = sqlalchemy.Column(sqlalchemy.Boolean, nullable=True)
+    tg_subscribers = sqlalchemy.Column(sqlalchemy.Integer, nullable=True)
     # True — Telegram-форум (одна супергруппа с множеством «тем-разделов»).
     # В UI такие чаты показываются особо: при выборе контакта сначала
     # открывается список тем, и только после клика — лента темы.
@@ -116,6 +118,8 @@ def _consolidate_android_group_contact(db, user_id, messenger_name, group_name):
                .all())
 
     def matches_group(handle):
+        if handle.tg_chat_id is not None:
+            return False
         if messenger_name is not None and handle.messenger_name != messenger_name:
             return False
         if handle.android_chat_id:
@@ -312,15 +316,26 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
                                     package_name, is_group, android_chat_id,
                                     android_device_id, receipt_key)
 
-    handle = (
-        db.query(MessengerHandle)
-        .filter(
-            MessengerHandle.user_id == user_id,
-            MessengerHandle.messenger_name == messenger_name,
-            MessengerHandle.sender_raw == sender_raw,
-        )
-        .first()
-    )
+    handles = db.query(MessengerHandle).filter_by(user_id=user_id, messenger_name=messenger_name)
+    telegram = messenger_name == 'Telegram' and tg_chat_id is not None
+    handle = handles.filter_by(tg_chat_id=tg_chat_id).first() if telegram else None
+    if handle is None:
+        handle = handles.filter_by(sender_raw=sender_raw).first()
+        if telegram and handle and handle.tg_chat_id not in (None, tg_chat_id):
+            # Two Telegram peers may share a display name. Keep the existing
+            # conversation and its send destination intact.
+            contact = Contact(user_id=user_id, display_name=sender_raw)
+            db.add(contact)
+            db.flush()
+            label = f'{sender_raw} [{tg_chat_id}]'
+            while handles.filter_by(sender_raw=label).first() is not None:
+                label += '·'
+            handle = MessengerHandle(user_id=user_id, contact_id=contact.id,
+                                     messenger_name=messenger_name, sender_raw=label,
+                                     sender_normalized=normalize(sender_raw),
+                                     tg_chat_id=tg_chat_id, tg_chat_type=tg_chat_type)
+            db.add(handle)
+            db.flush()
     if handle:
         # Дозаполняем chat_id/тип/package_name, если личность была создана
         # раньше (до появления соответствующей функциональности).
@@ -336,7 +351,7 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
         if is_group is True and not bool(handle.is_group):
             handle.is_group = True
             db.flush()
-        if is_group is True:
+        if is_group is True and handle.tg_chat_id is None:
             group_contact_id, _stats = _consolidate_android_group_contact(
                 db, user_id, messenger_name, sender_raw)
             if group_contact_id is not None and handle.contact_id != group_contact_id:
@@ -344,7 +359,7 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
                 db.flush()
         return handle
 
-    if is_group is True:
+    if is_group is True and not telegram:
         group_contact_id, _stats = _consolidate_android_group_contact(
             db, user_id, messenger_name, sender_raw)
         handle = MessengerHandle(
@@ -362,7 +377,9 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
         db.flush()
         return handle
 
-    parsed = split_group_sender(sender_raw)
+    # «Чат: автор» — формат старых уведомлений. В названии Telegram-чата
+    # с известным peer двоеточие не указывает на общую переписку.
+    parsed = None if telegram else split_group_sender(sender_raw)
     if parsed is not None:
         prefix, _member = parsed
         all_handles = (
@@ -372,7 +389,7 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
         )
         siblings = []
         for h in all_handles:
-            if h.sender_raw == sender_raw:
+            if h.tg_chat_id is not None or h.sender_raw == sender_raw:
                 continue
             sp = split_group_sender(h.sender_raw)
             if sp is not None and sp[0] == prefix:
@@ -381,7 +398,10 @@ def find_or_create_handle(db, user_id: int, messenger_name: str, sender_raw: str
         if siblings:
             existing_group = (db.query(Contact)
                               .filter(Contact.user_id == user_id,
-                                      Contact.display_name == prefix).first())
+                                      Contact.display_name == prefix,
+                                      ~Contact.handles.any(
+                                          MessengerHandle.tg_chat_id.isnot(None)))
+                              .first())
             sibling_contact_ids = {h.contact_id for h in siblings}
 
             if existing_group is not None and sibling_contact_ids == {existing_group.id}:
@@ -457,7 +477,7 @@ def record_message(db, user_id: int, messenger_name: str, sender_raw: str, text:
                     text_html=None, is_group=None, contact_avatar_path=None,
                     author_avatar_path=None, notification_dedup_key=None,
                     archived=None, muted=None, created_at=None, commit=True,
-                    android_chat_id=None, android_device_id=None):
+                    android_chat_id=None, android_device_id=None, reply_excerpt=None):
     """Записывает сообщение.
 
     `sender_raw` — ключ личности (контакта): для лички это имя
@@ -537,6 +557,7 @@ def record_message(db, user_id: int, messenger_name: str, sender_raw: str, text:
                 existing.created_at = now
                 existing.outgoing = outgoing
                 existing.reply_to_message_id = None
+                existing.reply_excerpt = reply_excerpt
                 if reply_to_tg_id is not None:
                     prior = (db.query(Messages)
                              .filter(Messages.handle_id == handle.id,
@@ -609,6 +630,7 @@ def record_message(db, user_id: int, messenger_name: str, sender_raw: str, text:
         tg_message_id=tg_message_id,
         tg_grouped_id=tg_grouped_id,
         reply_to_message_id=reply_to_message_id,
+        reply_excerpt=reply_excerpt,
         tg_ttl_seconds=tg_ttl_seconds,
         fwd_from_name=fwd_from_name,
         fwd_from_tg_chat_id=fwd_from_tg_chat_id,

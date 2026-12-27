@@ -13,17 +13,16 @@
 {% if not archive_mode %}
 <header id="mob-head" class="mobile-only">
     <button class="mob-glass" id="mob-edit">Изм.</button>
-    <button id="mob-title">{{ account_avatar() }}Чаты</button>
-    <button id="mob-search" class="mob-glass" aria-label="Поиск">{{ contact_icon('search') }}</button>
+    <button id="mob-title" type="button" disabled aria-controls="mob-stories">Чаты</button>
     <button id="mob-compose" class="mob-glass mob-blue" aria-label="Новый чат">{{ contact_icon('pencil') }}</button>
 </header>
-<section class="mobile-only mob-page" id="mob-people" hidden>
+<section class="mobile-only mob-page" id="mob-people" inert>
     <header><button class="mob-glass" id="mob-sort" aria-label="Сортировка">{{ contact_icon('list') }}</button>
         <strong>Контакты</strong><button class="mob-glass" id="mob-add" aria-label="Найти контакт">{{ contact_icon('plus') }}</button></header>
     <input type="search" placeholder="Поиск" aria-label="Поиск контактов" autocomplete="off">
     <div id="mob-directory"></div>
 </section>
-<section class="mobile-only mob-page" id="mob-settings" hidden
+<section class="mobile-only mob-page" id="mob-settings" inert
          data-first="{{ mobile_user.name or '' }}" data-last="{{ mobile_user.surname or '' }}"
          data-email="{{ mobile_user.email or '' }}" data-username="{{ mobile_user.username or '' }}">
     <a class="mob-glass mob-edit" href="/profile">Изм.</a>

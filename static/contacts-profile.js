@@ -49,7 +49,7 @@
         layer.innerHTML = '<header>'+back()+'</header><p>Не удалось загрузить профиль</p>' +
             '<a href="/telegram" class="mob-action mob-row">Проверить подключение Telegram</a>';
     }
-    m.contact = async id => {
+    m.contact = async (id, initialTab) => {
         const token = begin();
         try {
             const data = await api('/contacts/'+id+'/profile.json');
@@ -64,7 +64,7 @@
                 name:data.contact.display_name, photo:data.contact.avatar_url || $('.avatar img',head)?.getAttribute('src'),
                 status:group ? (channel?'Канал':'Группа') :
                     $('.feed-header-presence__text',head)?.textContent || service};
-            render();
+            render(initialTab);
             if (tg) {
                 const details = api('/contacts/'+id+'/tg_extra.json?brief=1').catch(() => null);
                 current.loading = details;
@@ -118,7 +118,7 @@
             row('день рождения',dateText(u.birthday)) + row('о себе',u.about) +
             row('личная заметка',c.private_note);
     }
-    function render() {
+    function render(initialTab) {
         const c = current;
         if (!c) return;
         chosen.clear();
@@ -143,7 +143,7 @@
             const next = $('[data-act=next]',layer);
             next.hidden = nav.scrollWidth <= nav.clientWidth;
             nav.onscroll = () => next.classList.toggle('reverse', nav.scrollLeft + nav.clientWidth >= nav.scrollWidth-2);
-            switchTab(tabs[0]);
+            switchTab(initialTab === 'search' ? 'search' : tabs[0]);
         }
     }
     layer.onscroll = () => {
@@ -154,7 +154,9 @@
     function jump(item) {
         const c = current;
         close();
-        if (item.topic_id && String(item.topic_id) !== $('#feed-header')?.dataset.topicId) {
+        if (c.channel && item.message_id && !$('.bubble-row[data-message-id="'+item.message_id+'"]')) {
+            window.openContactSPA(c.id,c.service,{scrollToMessageId:item.message_id,replace:true,skipChannelSync:true});
+        } else if (item.topic_id && String(item.topic_id) !== $('#feed-header')?.dataset.topicId) {
             window.openContactSPA(c.id,item.messenger || c.service,{topicId:item.topic_id,scrollToMessageId:item.message_id});
         } else window.revealChatMessage(item.message_id);
     }
@@ -266,7 +268,7 @@
                         const photo = new FormData();
                         photo.set('avatar',form.photo,'avatar.jpg');
                         await api('/home/avatar',photo);
-                        all('#mob-title .avatar,.mob-identity .avatar').forEach(el =>
+                        all('.mob-identity .avatar').forEach(el =>
                             el.innerHTML = '<img alt="" src="/home/avatar?v='+Date.now()+'">');
                     }
                     if (current === c) site();
@@ -374,7 +376,8 @@
             }
         });
         $('header small',layer).textContent = labels[next];
-        area.innerHTML = (next==='search' ? '<input type="search" placeholder="Поиск в чате">' : '') +
+        area.innerHTML = (next==='search' ? '<input type="search" placeholder="'+
+            (current.channel ? 'Поиск по каналу' : 'Поиск в чате')+'">' : '') +
             '<div class="mob-content"></div>';
         if (next === 'search') {
             const field = $('input',area);
@@ -425,6 +428,8 @@
         if (tab === 'search' || tab === 'favorite')
             return '<button class="mob-row" '+attr+'><span>'+esc(item.text || item.snippet)+'</span><small>'+esc(item.time)+'</small></button>';
         if (tab === 'link') return '<a class="mob-row mob-action" href="'+esc(item.url)+'" target="_blank" rel="noopener noreferrer">'+icon('link')+esc(item.url)+'</a>';
+        if (item.preview_url) return '<button class="mob-tile" '+attr+'><img alt="Фото" loading="lazy" src="'+
+            esc(item.preview_url)+'" data-restore-url="/attachments/'+Number(item.id)+'/restore"></button>';
         if (!item.url) return '<button class="mob-row" '+attr+'>'+icon(item.restore_url?'download':'alert-circle')+
             (item.restore_url?'Загрузить':'Файл недоступен')+'</button>';
         const url = esc(item.url);
@@ -594,7 +599,9 @@
             if (!actions.length) actions.push(['Скопировать имя',()=>navigator.clipboard.writeText(item.name)]);
             sheet(actions,[item.name,item.username].filter(Boolean).join(' · '));
         } else if (['favorite','search'].includes(tab)) jump(item);
-        else if (!item.url) {
+        else if (item.kind==='image' && (item.preview_url || item.url)) {
+            window.openSynapsePhotos($('img',node),layer.querySelectorAll('.mob-tile[data-item] img'));
+        } else if (!item.url) {
             if (!item.restore_url) return jump(item);
             node.disabled = true;
             node.textContent = 'Загрузка…';
@@ -606,10 +613,6 @@
                 } while (data.status==='loading' && node.isConnected);
                 if (node.isConnected) switchTab(tab);
             } finally { node.disabled = false; node.textContent = 'Загрузить'; }
-        } else if (item.kind==='image') {
-            const urls = items.filter(i=>i.kind==='image' && i.url).map(i=>i.url);
-            const index = urls.indexOf(item.url);
-            window.__skillwoodOpenAvatars([...urls.slice(index),...urls.slice(0,index)]);
         } else if (item.kind==='video') jump(item);
         else {
             const isPlaying = player.playing(item.url);
@@ -643,6 +646,12 @@
             case 'search': switchTab('search'); break;
             case 'zoom':
                 if ($('form',layer)) { if (current.own) $('[data-act=photo]',layer).click(); break; }
+                if (current.photo) {
+                    const history = current.id && current.service === 'Telegram'
+                        ? api('/contacts/'+current.id+'/avatars.json').catch(() => null) : null;
+                    window.__skillwoodOpenAvatars([current.photo],btn,history);
+                    break;
+                }
                 layer.scrollTop = 0;
                 layer.classList.toggle('zoomed');
                 break;
@@ -666,8 +675,9 @@
         } catch (error) { toast(error.message); }
     };
     document.addEventListener('keydown',e=>{
+        if (e.defaultPrevented) return;
         if (e.key==='Escape' && $('.record-focus',layer)) { $('.record-focus',layer).remove(); return; }
-        if (!layer.hidden && e.key==='Escape' && !$('.mob-sheet,#confirm-modal.open,.avatar-lightbox:not([hidden])')) goBack();
+        if (!layer.hidden && e.key==='Escape' && !$('.mob-sheet,#confirm-modal.open,.avatar-lightbox:not([hidden]),.lightbox.open')) goBack();
     });
     window.addEventListener('popstate',close);
     matchMedia('(max-width:767.98px)').addEventListener('change',close);

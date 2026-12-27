@@ -17,8 +17,8 @@ __schema_thread_lock = threading.Lock()
 __write_transaction_lock = threading.Lock()
 # Увеличивать при каждом изменении wanted/indexes ниже. Первый WSGI worker
 # применяет миграции, остальные читают только PRAGMA без file-lock.
-_SCHEMA_VERSION = 9
-_POSTGRES_SCHEMA_VERSION = 7
+_SCHEMA_VERSION = 11
+_POSTGRES_SCHEMA_VERSION = 9
 
 
 @contextmanager
@@ -164,6 +164,17 @@ def _init_postgresql_schema(engine):
         conn.exec_driver_sql(
             "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS "
             "android_device_id INTEGER")
+        conn.exec_driver_sql(
+            "ALTER TABLE topic_read_state ADD COLUMN IF NOT EXISTS last_read_id INTEGER")
+        conn.exec_driver_sql(
+            "ALTER TABLE messages ADD COLUMN IF NOT EXISTS reply_excerpt TEXT, "
+            "ADD COLUMN IF NOT EXISTS tg_views INTEGER")
+        conn.exec_driver_sql(
+            "ALTER TABLE messenger_handles ADD COLUMN IF NOT EXISTS tg_can_post BOOLEAN, "
+            "ADD COLUMN IF NOT EXISTS tg_subscribers INTEGER")
+        conn.exec_driver_sql(
+            "ALTER TABLE attachments ADD COLUMN IF NOT EXISTS photo_width INTEGER, "
+            "ADD COLUMN IF NOT EXISTS photo_height INTEGER")
         _apply_postgresql_indexes(conn)
         conn.exec_driver_sql("DELETE FROM synapse_schema_version")
         conn.execute(sa.text(
@@ -231,11 +242,14 @@ def _apply_light_migrations(engine):
     но не дописывает новые колонки в старые — поэтому ALTER вручную.
     Только аддитивные изменения, данные не трогаются."""
     wanted = {
+        "topic_read_state": [("last_read_id", "INTEGER")],
         "messenger_handles": [("tg_chat_id", "BIGINT"),
                               ("tg_read_inbox_max_id", "BIGINT"),
                               ("android_chat_id", "VARCHAR(64)"),
                               ("android_device_id", "INTEGER"),
                               ("tg_chat_type", "VARCHAR"),
+                              ("tg_can_post", "BOOLEAN"),
+                              ("tg_subscribers", "INTEGER"),
                               ("package_name", "VARCHAR"),
                               ("tg_is_forum", "BOOLEAN"),
                               ("tg_forum_checked_at", "DATETIME"),
@@ -244,7 +258,9 @@ def _apply_light_migrations(engine):
                      ("tg_grouped_id", "BIGINT"),
                      ("tg_comments_available", "BOOLEAN"),
                      ("tg_reply_count", "INTEGER"),
+                     ("tg_views", "INTEGER"),
                      ("reply_to_message_id", "INTEGER"),
+                     ("reply_excerpt", "TEXT"),
                      ("tg_read_at", "DATETIME"),
                      ("deleted_at", "DATETIME"),
                      ("tg_ttl_seconds", "INTEGER"),
@@ -283,7 +299,9 @@ def _apply_light_migrations(engine):
                   ("deleted_at", "DATETIME")],
         "chat_topics": [("topic_id", "BIGINT")],
         "web_push_subscriptions": [("origin", "VARCHAR")],
-        "attachments": [("sticker_pack_key", "VARCHAR"),
+        "attachments": [("photo_width", "INTEGER"),
+                        ("photo_height", "INTEGER"),
+                        ("sticker_pack_key", "VARCHAR"),
                         ("sticker_pack_title", "VARCHAR"),
                         ("sticker_item_key", "VARCHAR")],
         "direct_attachments": [("sticker_pack_key", "VARCHAR"),

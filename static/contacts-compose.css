@@ -1,0 +1,35 @@
+@media (max-width:767.98px) {
+    .mob-compose-page {
+        position:fixed; z-index:1080; inset:0; display:flex; flex-direction:column;
+        background:var(--paper); color:var(--ink); font-size:17px;
+        padding:calc(env(safe-area-inset-top,0px) + 10px) max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));
+    }
+    .mob-compose-page header { display:flex; align-items:center; justify-content:space-between; gap:5px; margin-bottom:14px }
+    .mob-compose-page header strong { font-size:clamp(15px,4.55vw,17px); font-weight:600; text-align:center }
+    .mob-compose-page header .mob-glass { width:44px; padding:0 }
+    .mob-compose-page header [data-close] svg { width:28px; height:28px }
+    .mob-compose-page label { display:flex; flex:none; position:relative; margin-bottom:8px; align-items:center; color:var(--dim) }
+    .mob-compose-page label svg { position:absolute; width:19px; height:19px; left:14px; pointer-events:none }
+    .mob-compose-page label:has(input:placeholder-shown:not(:focus)) svg { left:calc(50% - 37px) }
+    .mob-compose-page input,.mob-compose-page textarea {
+        display:block; background:var(--card); color:var(--ink); border:0; border-radius:22px;
+        width:100%; min-height:44px; padding:10px 16px; font:inherit;
+    }
+    .mob-compose-page input[type=search] { padding-left:41px }
+    .mob-compose-page input:placeholder-shown:not(:focus)[type=search] { text-align:center; padding-inline:42px 12px }
+    .mob-compose-page input::placeholder,.mob-compose-page textarea::placeholder { color:var(--dim); opacity:1 }
+    .mob-compose-list,.mob-compose-page form { overflow:auto; overscroll-behavior:contain; scrollbar-width:none; padding-bottom:calc(20px + var(--safe)) }
+    .mob-compose-page .mob-person { gap:10px; min-height:54px }
+    .mob-compose-page .mob-person + .mob-person:before { content:none }
+    .mob-compose-page .mob-person:after { content:""; position:absolute; bottom:0; left:50px; right:0; height:.5px; background:var(--rule) }
+    .mob-compose-page .mob-person .avatar { width:40px; height:40px }
+    .mob-compose-page .mob-person > span:last-child { min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+    .mob-compose-page .mob-action { font-weight:400 }
+    .mob-compose-page .mob-action svg { width:28px; height:28px; margin:0 6px; stroke-width:1.55 }
+    .mob-compose-page small { font-size:13px }
+    .mob-compose-page small.online { color:var(--blue) }
+    .mob-compose-page p { color:var(--dim); font-size:15px; text-align:center; margin:20px auto }
+    .mob-compose-page form > * { margin-bottom:14px; width:100% }
+    .mob-compose-page textarea { min-height:105px; resize:vertical }
+    .mob-compose-page[aria-busy=true] :is(form,.mob-compose-list,[data-sort]) { opacity:.6; pointer-events:none }
+}

@@ -1,0 +1,66 @@
+.pinned-bar .pb-thumb {
+    width:36px; height:36px; object-fit:cover; border-radius:7px; flex:none;
+}
+.pinned-bar button.pb-ico {
+    border:0; background:none; color:inherit; width:42px; height:42px; padding:0;
+}
+.channel-views {
+    display:inline-flex; align-items:center; gap:3px; margin-right:4px; white-space:nowrap;
+}
+.channel-views svg { width:13px; height:13px }
+.channel-forward,.cn-search { display:none }
+@media (max-width:767.98px) {
+    #feed .channel-notice[data-contact-id] {
+        display:grid; grid-template-columns:44px minmax(0,1fr) 44px;
+        flex:none; margin:0; padding:8px 18px calc(13px + var(--safe));
+        background:linear-gradient(transparent,#0009); border:none;
+        box-shadow:none; backdrop-filter:none;
+    }
+    #feed .channel-notice .cn-text { display:none }
+    #feed .channel-notice :is(.cn-toggle,.cn-search),#feed .channel-forward {
+        display:inline-flex; justify-content:center; align-items:center;
+        border:0; border-radius:24px; color:white; background:var(--glass);
+        backdrop-filter:blur(16px); box-shadow:var(--edge);
+        padding:0; height:44px; width:44px;
+    }
+    #feed .channel-notice .cn-toggle {
+        grid-column:2; justify-self:center; font-size:16px; font-weight:500;
+        width:min(172px,100%); white-space:normal;
+    }
+    #feed .channel-notice .cn-search svg { width:23px; height:23px }
+    #feed .channel-post,#feed .media-album:has(> .channel-forward) {
+        flex-direction:row; align-items:flex-end; max-width:100%;
+        margin-bottom:10px; gap:8px;
+    }
+    #feed .channel-post > .message-stack,
+    #feed .media-album:has(> .channel-forward) > .media-album-stack {
+        min-width:0; max-width:calc(100% - 44px);
+    }
+    #feed .channel-post.outgoing { align-self:flex-start }
+    #feed .channel-post.outgoing > .bubble { max-width:calc(100% - 44px) }
+    #feed .channel-forward { width:34px; height:34px; flex:none; background:#252936dc }
+    #feed .channel-forward svg { width:18px; height:18px }
+    #feed .media-album-grid .channel-forward { display:none }
+    #feed .bubble-row.channel-post .bubble:not(.deleted) {
+        background:linear-gradient(110deg,#352428,#202534)!important;
+        padding:0!important; border:0!important; border-radius:18px 18px 18px 6px!important;
+    }
+    #feed .bubble-row.channel-post .bubble > .text {
+        display:block; float:none; padding:10px 11px 6px; color:white;
+    }
+    #feed .bubble-row.channel-post .bubble:not(.media-only) > .time-row {
+        float:right; margin:4px 11px 8px 6px; white-space:nowrap;
+    }
+    #feed .channel-post .channel-comments-btn,#feed .media-album-footer .channel-comments-btn {
+        clear:both; width:100%; min-height:42px; border-top:1px solid #0006;
+        color:#4d9dff; font-size:16px;
+    }
+    #feed .channel-post.pinned .bubble::before { display:none }
+    #feed .pinned-bar button.pb-ico { margin-right:-9px; color:white }
+    #feed .pinned-bar:has(.pb-thumb) .pb-body { border:0; padding-left:0 }
+    #feed .pinned-bar:has(.pb-thumb)::before {
+        content:''; height:34px; border-left:2px solid #fff9;
+    }
+    #feed .pinned-bar:has(.pb-next)::before { border-left-style:dashed }
+    #feed .pinned-bar .pb-label { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+}

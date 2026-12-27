@@ -71,15 +71,106 @@
         return active() && name && head.dataset.isGroup !== '1' && head.dataset.chatType !== 'channel'
             ? 'Удалить у меня и у ' + name : 'Удалить у всех';
     }
+    function previewMessage(row, bubble) {
+        const album = row.closest('.media-album');
+        const copy = album ? document.createElement('div') : bubble.cloneNode(true);
+        let source = row;
+        if (album) {
+            copy.className = 'bubble media-card';
+            const grid = $('.media-album-grid', album).cloneNode(false);
+            // Keep the gallery layout without cloning live message IDs or hidden captions.
+            for (const cell of all('.bubble-row', album)) {
+                const media = $('.media-img,.media-video-wrap,.media-remote-wrap',cell);
+                if (media) grid.append(media.cloneNode(true));
+            }
+            const context = $('.media-album-context',album);
+            if (context) copy.append(...Array.from(context.children, n => n.cloneNode(true)));
+            copy.append(grid);
+            const footer = $('.media-album-footer', album);
+            if (footer) copy.append(...Array.from(footer.children, n => n.cloneNode(true)));
+            source = all('.bubble-row',album).find(cell =>
+                $('.bubble > .text',cell)?.textContent.trim()) || row;
+        }
+        copy.classList.add('mob-preview');
+        all('[id]',copy).forEach(n => n.removeAttribute('id'));
+        all('audio,iframe',copy).forEach(n => n.remove());
+        all('video',copy).forEach(n => {
+            n.removeAttribute('autoplay');
+            n.preload = 'metadata';
+            n.muted = true;
+        });
+        for (const child of copy.children) child.inert = !child.matches('.text');
+        all('.text a',copy).forEach(n => n.removeAttribute('href'));
+        copy.addEventListener('click', e => e.stopPropagation());
+        return {copy, source};
+    }
+    function enableQuote(menu, copy, source, actions, close) {
+        const body = $(':scope > .text',copy);
+        if (!body) return;
+        const copyButton = $('.copy-btn',actions);
+        copyButton.lastChild.textContent = 'Скопировать';
+        const toolbar = document.createElement('div');
+        toolbar.className = 'mob-fragment';
+        toolbar.hidden = true;
+        toolbar.innerHTML = '<button type="button">Скопировать</button>';
+        toolbar.firstChild.onclick = () => copyButton.click();
+        if ($('.reply-msg-btn',actions)) {
+            const quote = document.createElement('button');
+            quote.type = 'button';
+            quote.textContent = 'Цитировать';
+            quote.onclick = () => {
+                const fragment = menu.selectedText;
+                if (!fragment) return;
+                if ([...fragment].length > 1024) return toast('Выберите до 1024 символов для цитаты');
+                const author = source.classList.contains('outgoing') ? 'Вы' : source.dataset.author;
+                close();
+                window.__skillwoodSetReply(source.dataset.messageId, author, fragment, true);
+            };
+            toolbar.append(quote);
+        }
+        actions.before(toolbar);
+        // Let iOS handle word selection and its native drag handles only in the preview.
+        const sync = () => {
+            const s = getSelection();
+            const inside = s && !s.isCollapsed && body.contains(s.anchorNode) && body.contains(s.focusNode);
+            menu.selectedText = inside ? s.getRangeAt(0).toString() : '';
+            toolbar.hidden = !menu.selectedText.trim();
+        };
+        // Some WebViews report a stationary hold as a click without selecting a word.
+        // Leave an existing native selection (including a handle drag) alone.
+        let press;
+        body.addEventListener('pointerdown', e => {
+            press = {at:e.timeStamp, x:e.clientX, y:e.clientY};
+        });
+        body.addEventListener('pointercancel', () => { press = null; });
+        body.addEventListener('click', e => {
+            if (!press || e.timeStamp - press.at < 500 || !getSelection()?.isCollapsed ||
+                Math.hypot(e.clientX - press.x,e.clientY - press.y) > 10) return;
+            const pos = document.caretPositionFromPoint?.(press.x,press.y);
+            const range = pos ? document.createRange() : document.caretRangeFromPoint?.(press.x,press.y);
+            if (pos) range.setStart(pos.offsetNode,pos.offset);
+            const node = range?.startContainer;
+            if (!node || node.nodeType !== Node.TEXT_NODE || !body.contains(node)) return;
+            const offset = range.startOffset;
+            const word = [...node.data.matchAll(/\S+/gu)].find(m =>
+                m.index <= offset && m.index + m[0].length >= offset);
+            if (word) getSelection().setBaseAndExtent(node,word.index,node,word.index + word[0].length);
+        });
+        for (const el of [copyButton,toolbar]) {
+            el.addEventListener('pointerdown', e => e.preventDefault());
+            el.addEventListener('mousedown', e => e.preventDefault());
+        }
+        document.addEventListener('selectionchange', sync);
+        menu.releaseSelection = () => {
+            document.removeEventListener('selectionchange', sync);
+            if (body.contains(getSelection()?.anchorNode)) getSelection().removeAllRanges();
+        };
+    }
     function focusMenu(menu, row, close) {
         consumeHold();
         const bubble = $('.bubble', row);
         if (!bubble) return;
-        const copy = bubble.cloneNode(true);
-        copy.inert = true;
-        all('[id]',copy).forEach(n => n.removeAttribute('id'));
-        all('audio,video,iframe',copy).forEach(n => n.remove());
-        if ($('.media-vnote-wrap', copy)) copy.innerHTML = icon('circle-video') + ' Видеосообщение';
+        const {copy,source} = previewMessage(row,bubble);
         const reactions = $('.menu-reactions',menu);
         const actions = document.createElement('section');
         actions.className = 'mob-menu-actions';
@@ -88,11 +179,7 @@
         menu.classList.add('mobile-focus');
         if (reactions) {
             pop.append(reactions);
-            const more = document.createElement('button');
-            more.innerHTML = icon('chevron-right');
-            more.ariaLabel = 'Ещё реакции';
-            more.onclick = () => reactions.classList.toggle('expanded');
-            reactions.append(more);
+            window.mobileChats.mountReactions(menu, pop, reactions, row);
         }
         all('.menu-divider',menu).forEach(n => n.remove());
         const del = all('.delete-msg-btn', menu);
@@ -131,6 +218,7 @@
             actions.append(n);
         }
         pop.append(copy,actions);
+        enableQuote(menu,copy,source,actions,close);
         menu.append(pop);
         menu.onclick = e => { if (e.target === menu || e.target === pop) close(); };
         const top = Math.max(12, Math.min(bubble.getBoundingClientRect().top - copy.offsetTop,
@@ -152,6 +240,7 @@
                 window.openContactMenu($('.contact-kebab',wrap), wrap.dataset.contactId);
             }
         }, 520);
+        if (column.classList.contains('mob-editing')) cancelHold();
     });
     function cancelGesture() {
         cancelHold();
@@ -181,7 +270,7 @@
     }, true);
     function tap(wrap, open) {
         if (column.classList.contains('mob-editing')) {
-            $('.contact-kebab',wrap).click();
+            window.mobileChats.selection?.toggle(wrap);
             return;
         }
         wrap.classList.add('mob-tapped');
@@ -189,11 +278,65 @@
     }
     function setView(view) {
         if (view === 'list') window.__skillwoodExitSelection?.();
-        column.classList.remove('mob-editing');
-        if ($('#mob-edit')) $('#mob-edit').textContent = 'Изм.';
+        window.mobileChats.selection?.exit();
         if (view === 'feed') hideSearch();
     }
     window.mobileChats = {active, $, all, api, toast, sheet, esc, icon, focusMenu, deleteLabel, tap, setView, consumeHold};
+    // One gesture owns the whole header. The archive row and stories follow
+    // the same progress even when one of the two is unavailable.
+    let pullStart, progress = 0, lastTop = 0;
+    function reveal(value) {
+        progress = Math.max(0, Math.min(1, value));
+        column.style.setProperty('--mob-pull', String(progress));
+        column.classList.toggle('mob-expanded', progress > 0);
+        if (progress) column.classList.remove('mob-fold-search');
+    }
+    window.mobileChats.reveal = reveal;
+    list.addEventListener('touchstart', event => {
+        pullStart = null;
+        if (!active() || list.scrollTop > 1 || event.touches.length !== 1 ||
+            column.matches('.mob-searching,.mob-editing') || !$('#mob-head')) return;
+        const {clientX:x,clientY:y} = event.touches[0];
+        pullStart = {x,y,progress};
+    }, {passive:true});
+    list.addEventListener('touchmove', event => {
+        if (!pullStart || event.touches.length !== 1) return;
+        const dx = event.touches[0].clientX - pullStart.x;
+        const dy = event.touches[0].clientY - pullStart.y;
+        if (!pullStart.dragging) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 6) return;
+            if (Math.abs(dx) >= Math.abs(dy) || (dy < 0 && !progress)) {
+                pullStart = null;
+                return;
+            }
+            pullStart.dragging = true;
+            column.classList.add('mob-pulling');
+            cancelGesture();
+        }
+        if (event.cancelable) event.preventDefault();
+        reveal(pullStart.progress + dy / 105);
+    }, {passive:false});
+    function endPull(event) {
+        if (pullStart?.dragging) {
+            column.classList.remove('mob-pulling');
+            reveal(event.type === 'touchcancel' ? pullStart.progress : Number(progress >= .45));
+        }
+        pullStart = null;
+    }
+    list.addEventListener('touchend', endPull);
+    list.addEventListener('touchcancel', endPull);
+    list.addEventListener('scroll', () => {
+        if (!active() || pullStart?.dragging || column.matches('.mob-searching,.mob-editing')) return;
+        const y = Math.max(0, list.scrollTop);
+        if (y > 5 && progress) reveal(0);
+        if (y === 0 || lastTop - y > 7) column.classList.remove('mob-fold-search');
+        else if (y > 20 && y - lastTop > 7) column.classList.add('mob-fold-search');
+        if (!y || Math.abs(y - lastTop) > 7) lastTop = y;
+    }, {passive:true});
+    list.addEventListener('wheel', event => {
+        if (active() && $('#mob-head') && list.scrollTop <= 0 && event.deltaY < -8 &&
+            !column.matches('.mob-editing,.mob-searching')) reveal(1);
+    }, {passive:true});
     $('#sb-chat').onclick = () => window.deleteMobileChat($('#feed-header').dataset.contactId);
     $('#sb-share').onclick = async () => {
         const text = all('#messages-container .bubble-row.selected').map(row =>
@@ -213,8 +356,18 @@
         input.dispatchEvent(new Event('input'));
         input.blur();
     }
-    if (!$('#mob-tabs')) return;
-    let people = [], byName = true;
+    window.mobileChats.hideSearch = hideSearch;
+    const tabs = $('#mob-tabs');
+    if (!tabs) return;
+    const sections = all('button[data-section]', tabs);
+    const chatPanels = all(':scope > :is(#mob-head,#mob-stories,.contact-search,#messenger-folders,.chat-list-stage)', column);
+    function syncChatPanels() {
+        const covered = active() && column.dataset.section !== 'chats';
+        for (const panel of chatPanels) panel.toggleAttribute('inert', covered);
+    }
+    column.dataset.section = 'chats';
+    narrow.addEventListener('change', syncChatPanels);
+    let people = [], byName = true, loadingPeople = false, peopleLoaded = false;
     function drawPeople() {
         const query = $('#mob-people input').value.trim().toLowerCase();
         const filtered = people.filter(p => p.name.toLowerCase().includes(query));
@@ -226,46 +379,44 @@
             '</span><span>' + esc(p.name) + (p.presence?.detail ? '<small>' + esc(p.presence.detail) + '</small>' : '') +
             '</span></button>').join('') || '<p>Нет подходящих контактов</p>';
     }
-    async function section(name) {
+    async function section(button) {
+        const name = button.dataset.section;
+        const current = sections.find(b => b.dataset.section === column.dataset.section);
+        if (button === current || column.matches('.mob-editing,.mob-searching')) return;
+        tabs.dataset.direction = sections.indexOf(button) < sections.indexOf(current) ? 'left' : 'right';
         column.dataset.section = name;
-        hideSearch();
-        all('#mob-tabs button').forEach(b => b.ariaCurrent = b.dataset.section === name ? 'page' : 'false');
-        $('#mob-settings').hidden = name !== 'settings';
-        $('#mob-people').hidden = name !== 'people';
-        if (name !== 'people') return;
-        $('#mob-directory').innerHTML = '<p>Загрузка…</p>';
+        current.removeAttribute('aria-current');
+        button.setAttribute('aria-current', 'page');
+        $('#mob-settings').toggleAttribute('inert', name !== 'settings');
+        $('#mob-people').toggleAttribute('inert', name !== 'people');
+        syncChatPanels();
+        if (name !== 'people' || loadingPeople) return;
+        // Keep the existing rows and scroll range during background refreshes.
+        loadingPeople = true;
+        if (!peopleLoaded) $('#mob-directory').innerHTML = '<p>Загрузка…</p>';
         try {
             people = (await api('/contacts/people.json')).people;
             drawPeople();
-        } catch (e) { $('#mob-directory').textContent = e.message; }
+            peopleLoaded = true;
+        } catch (e) {
+            if (!peopleLoaded) $('#mob-directory').textContent = e.message;
+        } finally { loadingPeople = false; }
     }
     $('#mob-people input').oninput = drawPeople;
     $('#mob-directory').onclick = e => {
         const p = people.find(p => String(p.id) === e.target.closest('button')?.dataset.person);
-        if (p) window.openContactSPA(p.id, p.messenger);
+        if (p) window.mobileChats.openPerson(p);
     };
     $('#mob-sort').onclick = () => sheet(['По имени','Сначала в сети'].map((s,i) =>
         [s, () => { byName = !i; drawPeople(); }]), 'Сортировка');
-    $('#mob-title').onclick = () => section('settings');
-    $('#mob-tabs').onclick = e => {
-        const b = e.target.closest('button');
-        if (b) section(b.dataset.section);
+    tabs.onclick = e => {
+        const b = e.target.closest('button[data-section]');
+        if (b) section(b);
     };
-    $('#mob-edit').onclick = e => {
-        e.currentTarget.textContent = column.classList.toggle('mob-editing') ? 'Готово' : 'Изм.';
-    };
-    $('#mob-search').onclick = () => {
-        if (column.classList.contains('mob-searching')) return hideSearch();
-        column.classList.add('mob-searching');
-        $('#contact-search-input').focus();
-    };
-    $('#mob-add').onclick = $('#mob-compose').onclick = () => {
-        sheet(['Synapse', ...(list.dataset.telegramConnected === '1' ? ['Telegram'] : [])].map(service =>
-            [service, () => {
-                section('chats');
-                column.classList.add('mob-searching');
-                window.startMobileSearch(service);
-            }]), 'Новый чат');
+    window.mobileChats.openPerson = (person, service, open = window.openContactSPA) => {
+        const services = service ? [service] : Object.keys(person.services);
+        if (services.length === 1) return open(person.id, services[0]);
+        sheet(services.map(name => [name, () => open(person.id, name)]), person.name);
     };
     const notifications = $('[data-global-notifications-enabled]');
     function syncSettings() {
@@ -291,7 +442,7 @@
         body.set('avatar',file);
         try {
             await api('/home/avatar',body);
-            all('#mob-title .avatar,.mob-identity .avatar').forEach(a => a.innerHTML = '<img alt="" src="/home/avatar?v=' + Date.now() + '">');
+            all('.mob-identity .avatar').forEach(a => a.innerHTML = '<img alt="" src="/home/avatar?v=' + Date.now() + '">');
         } catch (error) { toast(error.message); }
     };
     function unread() {

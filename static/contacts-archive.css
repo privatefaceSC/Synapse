@@ -1,0 +1,81 @@
+@media (max-width:767.98px) {
+    #mob-archive {
+        display:flex; flex:none; align-items:center; gap:11px;
+        height:calc(76px * var(--mob-pull,0)); overflow:hidden;
+        padding:0 12px; background:var(--card); color:var(--ink); text-decoration:none;
+        opacity:var(--mob-pull,0); visibility:hidden;
+        box-shadow:inset 0 -.5px var(--rule);
+        transition:height .23s ease, opacity .23s ease, visibility .23s;
+    }
+    #col-list.mob-pulling #mob-archive { transition:none; pointer-events:none }
+    #col-list.mob-expanded #mob-archive { visibility:visible }
+    #col-list:is(.mob-editing,.mob-searching) #mob-archive { display:none }
+    #mob-archive:active { background:var(--rule) }
+    #mob-archive .archive-symbol {
+        display:grid; place-items:center; flex:none; width:56px; height:56px;
+        border-radius:50%; background:var(--dim); color:var(--paper);
+    }
+    #mob-archive svg { width:27px; height:27px }
+    #mob-archive .archive-caption { flex:1; min-width:0 }
+    #mob-archive strong { font-size:16px; font-weight:650 }
+    #mob-archive .archive-names {
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+        font-size:15px; line-height:19px; margin-top:2px; overflow-wrap:anywhere;
+    }
+    #mob-archive .archive-count {
+        background:var(--dim); color:var(--paper); min-width:21px; line-height:21px;
+        border-radius:15px; text-align:center; font-size:13px; font-weight:600; padding:0 6px;
+    }
+    #col-list .archive-head ~ #messenger-folders,
+    #col-list .archive-head ~ .chat-list-stage #chat-folder-bar { display:none }
+    #col-list .archive-head ~ .chat-list-stage #contact-list { padding-bottom:var(--safe) }
+    #col-list .archive-head ~ .contact-search {
+        height:54px; margin:0; transition:margin .21s ease, opacity .17s ease;
+    }
+    #col-list .archive-head ~ .contact-search input {
+        background:color-mix(in srgb,var(--ink) 9%,var(--card));
+        height:44px; padding:0 38px; text-align:center; box-shadow:none;
+    }
+    #col-list .archive-head ~ .contact-search .search-icon {
+        top:24px; left:calc(50% - 46px); color:var(--dim); opacity:1;
+    }
+    #col-list .archive-head ~ .contact-search input::placeholder { color:var(--dim); opacity:1 }
+    #col-list.mob-fold-search:not(.mob-searching) .archive-head ~ .contact-search {
+        margin-top:-54px; opacity:0; pointer-events:none; visibility:hidden;
+        transition:margin .21s ease, opacity .17s ease, visibility 0s .21s;
+    }
+    #col-list.mob-searching .archive-head > div,
+    #col-list.mob-searching .archive-head ~ .contact-search .search-icon { display:none }
+    #col-list.mob-searching .archive-head ~ .contact-search { margin:-56px 0 2px 56px }
+    #col-list.mob-searching .archive-head ~ .contact-search input {
+        text-align:left; padding-left:104px; padding-right:42px;
+    }
+    #col-list .archive-head ~ .contact-search input::-webkit-search-cancel-button { display:none }
+    #col-list.mob-searching .archive-scope {
+        position:absolute; display:flex; align-items:center; gap:4px;
+        left:20px; top:9px; height:30px; border-radius:18px; padding:0 9px;
+        background:var(--blue); color:white; font-size:14px; pointer-events:none;
+    }
+    #col-list .archive-scope svg { width:16px; height:16px }
+    #col-list.mob-searching #archive-search-close {
+        position:absolute; display:grid; place-items:center; right:12px; top:2px;
+        height:44px; width:44px; color:var(--dim);
+    }
+    #archive-search-close svg { height:21px; width:21px }
+    #col-list.mob-searching .archive-head ~ .contact-search #search-results {
+        top:calc(100% + 2px); left:-56px; right:0; background:var(--paper);
+        border:none; border-radius:0; box-shadow:none;
+        height:calc(var(--archive-height,100dvh) - 64px - env(safe-area-inset-top,0px)); max-height:none;
+        overscroll-behavior:contain; padding-bottom:var(--safe);
+    }
+    #col-list .archive-head ~ .contact-search .search-result {
+        width:100%; text-align:left; background:none; padding:14px 16px;
+        border:none; border-bottom:.5px solid var(--rule);
+    }
+    #col-list .archive-head ~ .contact-search .sr-name { font-size:16px; color:var(--ink); overflow-wrap:anywhere }
+    #col-list .archive-head ~ .contact-search button.search-result .sr-name { display:block }
+    #col-list .archive-head ~ .contact-search .sr-snippet { font-size:15px; color:var(--dim) }
+    #col-list .archive-divider {
+        background:var(--card); padding:7px 16px; color:var(--dim); font-size:14px; font-weight:600;
+    }
+}

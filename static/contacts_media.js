@@ -57,6 +57,29 @@
             : Promise.resolve();
     }
 
+    async function restorePhoto(restoreUrl, signal, onProgress) {
+        // A ready server copy returns immediately. Only an explicit open
+        // may queue the single Telegram download represented by this URL.
+        for (let attempt = 0; attempt < 120; attempt += 1) {
+            const response = await fetch(restoreUrl, {
+                method: 'POST', credentials: 'same-origin', signal,
+                headers: {'X-Requested-With': 'XMLHttpRequest'},
+            });
+            const result = await response.json();
+            if (response.status === 202 || result.status === 'loading') {
+                if (!signal.aborted && Number.isFinite(result.progress)) {
+                    onProgress?.(result.progress);
+                }
+                await wait(1000);
+                if (signal.aborted) break;
+                continue;
+            }
+            if (!response.ok || !result.attachment?.url) break;
+            return result.attachment.url;
+        }
+        throw new Error('Не удалось загрузить фото');
+    }
+
     async function requestWithRetry(request, options) {
         options = options || {};
         const maxAttempts = Math.max(1, Number(options.maxAttempts) || 2);
@@ -83,6 +106,7 @@
 
     return {
         galleryPosition,
+        restorePhoto,
         imageResizePlan,
         requestWithRetry,
     };

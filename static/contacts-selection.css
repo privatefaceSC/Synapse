@@ -1,0 +1,53 @@
+.mob-remove-folder, .mob-pin-grip, #mob-list-count, #mob-list-actions.mobile-only { display:none }
+@media (max-width:767.98px) {
+    #col-list.mob-editing :is(#mob-title,#mob-compose,#mob-search,.contact-kebab,#search-results,.creator-suggestions) { display:none!important }
+    #col-list.mob-editing #mob-list-count { display:block; position:absolute; left:50%; transform:translateX(-50%); font-size:17px }
+    #col-list.mob-editing #mob-edit { color:var(--blue); font-weight:600 }
+    #col-list.mob-editing:has(#mob-head) .contact-search { display:block; max-height:64px; opacity:1; visibility:visible }
+    #col-list.mob-editing .contact-search :is(.new-synapse-chat,.enable-notif) { display:none }
+    #col-list.mob-editing .contact-search input { padding-right:12px }
+    #col-list.mob-editing #chat-folder-bar .mob-remove-folder {
+        display:grid; place-items:center; flex:0 0 30px; height:36px; margin-left:-6px;
+        color:var(--dim); background:none; border:none; font-size:20px; line-height:1; font-weight:600; padding:0;
+    }
+    #col-list.mob-editing #chat-folder-bar .mob-remove-folder:active { color:#ff474d }
+    #col-list #contact-list .contact-row-wrap .contact-row {
+        position:relative; transition:padding .22s ease,background-color .2s;
+    }
+    #col-list.mob-editing #contact-list .contact-row-wrap .contact-row { padding-left:48px; padding-right:12px }
+    #col-list.mob-editing #contact-list .pinned .contact-row { padding-right:46px }
+    #col-list #contact-list .contact-row-wrap .contact-row::before {
+        content:''; display:grid; place-items:center; position:absolute; inset:auto auto auto 12px;
+        width:24px; height:24px; border-radius:50%; border:1.6px solid var(--dim);
+        transform:translateX(-36px); opacity:0; background:none; transition:transform .22s ease,opacity .2s;
+    }
+    #col-list.mob-editing #contact-list .contact-row-wrap .contact-row::before { opacity:.78; transform:none }
+    #col-list.mob-editing #contact-list .contact-row[aria-checked=true]::before {
+        content:'✓'; color:white; background:#2685ef; border-color:#2685ef; font-size:16px; font-weight:700; opacity:1;
+    }
+    #col-list.mob-editing #contact-list .mob-pin-grip {
+        display:grid; place-items:center; touch-action:none; cursor:grab; border:0; background:none; color:var(--dim);
+        position:absolute; top:0; bottom:0; right:0; width:46px; padding:0;
+    }
+    .mob-pin-grip::after { content:''; width:20px; height:2px; border-radius:2px; background:currentColor; box-shadow:0 -6px,0 6px }
+    #contact-list .mob-pin-moving { z-index:8; box-shadow:0 6px 18px #0004 }
+    #col-list #mob-tabs, #col-list #mob-list-actions {
+        transition:opacity .2s,transform .22s ease,visibility .22s;
+    }
+    #col-list #mob-list-actions {
+        display:flex; position:absolute; bottom:calc(12px + var(--safe)); left:12px; width:calc(100% - 24px);
+        z-index:43; height:58px; justify-content:space-between; padding:0 8px; color:var(--blue);
+        font-size:clamp(14px,4vw,16px); box-shadow:var(--edge),0 6px 18px #0003;
+    }
+    #mob-list-actions button { padding:0 6px; min-height:44px; font-weight:500; white-space:nowrap }
+    #mob-list-actions [data-action=delete] { color:#ff474d }
+    #mob-list-actions button:disabled { opacity:.4 }
+    #col-list.mob-editing #mob-tabs, #col-list:not(.mob-editing) #mob-list-actions {
+        visibility:hidden; pointer-events:none; opacity:0; transform:translateY(12px);
+    }
+}
+@media (prefers-reduced-motion:reduce) {
+    #col-list #contact-list .contact-row-wrap .contact-row,
+    #col-list #contact-list .contact-row-wrap .contact-row::before,
+    #col-list #mob-tabs, #col-list #mob-list-actions { transition:none }
+}

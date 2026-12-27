@@ -72,7 +72,7 @@ _MUTE_CACHE_TTL = 120
 # отбрасываем: сохраняем сообщение и помечаем локальный Contact архивным.
 _archived_chat_ids_by_user = {}
 _ARCHIVE_CACHE_TTL = 120
-# Недавние отправки из веб-панели (chat_id, text, monotonic-время) —
+# Недавние отправки из веб-панели (user_id, chat_id, text, monotonic-время) —
 # чтобы не записать их повторно, когда Telegram пришлёт их обратно
 # как исходящее событие.
 _recent_self_sent = []
@@ -1339,6 +1339,13 @@ def _sticker_pack_meta_from_message(msg, data=None):
     return pack_key, pack_title, str(item_key) if item_key is not None else None
 
 
+def _photo_sizes(msg):
+    sizes = getattr(getattr(msg, "photo", None), "sizes", None) or []
+    return sorted((size for size in sizes
+                   if getattr(size, "w", 0) > 0 and getattr(size, "h", 0) > 0),
+                  key=lambda size: size.w * size.h)
+
+
 def _ensure_attachment_stub(db, user_id, message_id, kind, msg):
     """Создаёт стабильную DB-запись для ленивого Telegram-медиа.
 
@@ -1354,7 +1361,11 @@ def _ensure_attachment_stub(db, user_id, message_id, kind, msg):
                 .filter(Attachment.user_id == user_id,
                         Attachment.message_id == message_id)
                 .order_by(Attachment.id.asc()).first())
+    sizes = _photo_sizes(msg) if kind == "image" else []
     if existing is not None:
+        if sizes and not existing.photo_width:
+            existing.photo_width, existing.photo_height = sizes[-1].w, sizes[-1].h
+            db.commit()
         return existing
 
     file_obj = getattr(msg, "file", None)
@@ -1369,6 +1380,8 @@ def _ensure_attachment_stub(db, user_id, message_id, kind, msg):
         original_name=getattr(file_obj, "name", None),
         stored_path=stored_path,
         size=int(declared_size) if declared_size is not None else None,
+        photo_width=sizes[-1].w if sizes else None,
+        photo_height=sizes[-1].h if sizes else None,
         dedup_key=None,
     )
     db.add(att)
@@ -1446,7 +1459,7 @@ def _save_attachment(db, user_id, message_id, kind, data, msg):
     return existing
 
 
-async def _download_media_payload(msg, kind, user_id=None):
+async def _download_media_payload(msg, kind, user_id=None, progress_callback=None):
     state = _state_for(user_id)
     if kind is None:
         return None, None
@@ -1458,7 +1471,8 @@ async def _download_media_payload(msg, kind, user_id=None):
             f"{kind}: {size_mb} МБ больше лимита {limit_mb} МБ")
         return None, None
     try:
-        data = await msg.download_media(file=bytes)
+        options = {'progress_callback': progress_callback} if progress_callback else {}
+        data = await msg.download_media(file=bytes, **options)
     except Exception as exc:  # noqa: BLE001
         state["error"] = f"download: {exc}"
         logger.exception("Telegram media download failed for user_id=%s",
@@ -1690,12 +1704,12 @@ async def _handle_message(event, user_id=None, client=None,
                     # Даже если тяжёлый файл не качаем в
                     # catch-up, оставляем стабильный stub для явного
                     # «загрузить» в UI. Сам catch-up автоматически
-                    # repair-ит только свежие image/voice/audio.
+                    # repair-ит только свежие voice/audio.
                     if kind in _REMOTE_ATTACHMENT_KINDS:
                         _ensure_attachment_stub(
                             db, _normalize_user_id(user_id), exists.id,
                             kind, msg)
-                    if not _catchup_media_allowed(msg, kind):
+                    if kind == "image" or not _catchup_media_allowed(msg, kind):
                         return
         finally:
             db.close()
@@ -1734,7 +1748,7 @@ async def _handle_message(event, user_id=None, client=None,
 
     # Своё сообщение, отправленное через веб-панель, уже записано
     # маршрутом /send — не дублируем его эхом из Telegram.
-    if is_out and _pop_self_sent(event.chat_id, text):
+    if is_out and _pop_self_sent(event.chat_id, text, user_id):
         return
 
     await _persist_telegram_message(msg, event.chat_id, chat, chat_key,
@@ -1751,7 +1765,7 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                                     client=None, archived=None, muted=None,
                                     download_media=True, notify=True,
                                     preloaded_media=None,
-                                    expected_lifecycle=None):
+                                    expected_lifecycle=None, created_at=None):
     """Скачивает медиа (если есть), пишет запись в БД и тянет аватар чата.
     Вынесено из `_handle_message`, чтобы тем же кодом сохранять и сообщения,
     созданные синхронно прямо из веб-панели (forward / send) — иначе UI ждёт
@@ -1769,7 +1783,7 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     data = None
     if preloaded_media is not None:
         kind, data = preloaded_media
-    elif download_media:
+    elif download_media and kind != "image":
         kind, data = await _download_media_payload(msg, kind, user_id=user_id)
     if _lifecycle_token(owner) != expected_lifecycle:
         return
@@ -1827,9 +1841,13 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                 if topic_id is None:
                     topic_id = getattr(msg, "id", None)
                 # Сбрасываем кэш — клиент сразу увидит свежий список.
-                _forum_topics_cache.pop(int(chat_id), None)
+                _forum_topics_cache.pop((owner, int(chat_id)), None)
         except ImportError:
             pass
+    if is_forum_chat and topic_id is None:
+        topic_id = 1  # General has no forum reply header.
+    if topic_id and topic_id != 1 and topic_id == reply_to_tg_id:
+        reply_to_tg_id = None  # The topic root is routing, not a quoted message.
 
     # HTML-версия текста с форматированием (bold/italic/spoiler/code/
     # ссылки). У Telegram это `Message.entities` — список позиционных
@@ -1865,6 +1883,7 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                                  tg_message_id=getattr(msg, "id", None),
                                  tg_grouped_id=getattr(msg, "grouped_id", None),
                                  reply_to_tg_id=reply_to_tg_id,
+                                 reply_excerpt=getattr(reply_to, 'quote_text', None),
                                  tg_ttl_seconds=ttl,
                                  fwd_from_name=fwd_name,
                                  fwd_from_tg_chat_id=fwd_chat_id,
@@ -1872,12 +1891,15 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                                  tg_topic_id=int(topic_id) if topic_id else None,
                                  tg_topic_title=topic_title,
                                  tg_is_forum=is_forum_chat,
+                                 created_at=created_at,
                                  tg_comments_available=comments_available,
                                  tg_reply_count=reply_count,
                                  text_html=text_html,
                                  archived=archived,
                                  muted=muted, commit=False)
         if message is not None:
+            if getattr(msg, 'views', None) is not None:
+                message.tg_views = msg.views
             _sync_message_reactions(db, message.id, msg)
         return message
 
@@ -1920,23 +1942,24 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
         _state_for(user_id)["error"] = f"avatar: {exc}"
 
 
-def _pop_self_sent(chat_id, text) -> bool:
-    """True, если (chat_id, text) — недавняя отправка из веб-панели.
+def _pop_self_sent(chat_id, text, user_id=None) -> bool:
+    """True, если (user_id, chat_id, text) — недавняя отправка из веб-панели.
     Совпадение удаляется, протухшие записи (старше 2 минут) чистятся."""
     now = time.monotonic()
+    owner = _normalize_user_id(user_id)
     try:
         cid = int(chat_id)
     except (TypeError, ValueError):
         return False
     found = False
     kept = []
-    for rec_cid, rec_text, ts in _recent_self_sent:
+    for rec_owner, rec_cid, rec_text, ts in _recent_self_sent:
         if now - ts >= 120:
             continue
-        if not found and rec_cid == cid and rec_text == text:
+        if not found and rec_owner == owner and rec_cid == cid and rec_text == text:
             found = True
             continue
-        kept.append((rec_cid, rec_text, ts))
+        kept.append((rec_owner, rec_cid, rec_text, ts))
     _recent_self_sent[:] = kept
     return found
 
@@ -2131,6 +2154,10 @@ def _message_discussion_meta(msg):
 def _apply_message_discussion_meta(message, msg):
     available, count = _message_discussion_meta(msg)
     changed = False
+    views = getattr(msg, 'views', None)
+    if views is not None and getattr(message, 'tg_views', None) != views:
+        message.tg_views = views
+        changed = True
     if getattr(message, "tg_comments_available", None) != available:
         message.tg_comments_available = available
         changed = True
@@ -2481,7 +2508,7 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
                         and not has_live_attachment):
                     _ensure_message_attachment_stub(
                         existing_id, msg, kind, user_id=owner)
-                    if _catchup_media_allowed(msg, kind):
+                    if kind != "image" and _catchup_media_allowed(msg, kind):
                         await _repair_telegram_media(
                             existing_id, msg, kind, user_id=owner,
                             expected_lifecycle=expected_lifecycle)
@@ -2627,8 +2654,7 @@ def sync_recent(user_id=None, wait=False):
     return None
 
 
-async def _download_message_media(chat_id, tg_message_id, user_id=None):
-    """Загружает одно обычное медиа по явному запросу UI."""
+async def _lookup_message_media(chat_id, tg_message_id, user_id=None):
     owner = _normalize_user_id(user_id)
     try:
         chat_id = int(chat_id)
@@ -2663,8 +2689,49 @@ async def _download_message_media(chat_id, tg_message_id, user_id=None):
         raise TelegramMediaUnavailableError(
             "Одноразовое Telegram-медиа нельзя загрузить повторно")
 
+    return msg, kind
+
+
+async def _download_photo_preview(chat_id, tg_message_id, user_id):
+    msg, kind = await _lookup_message_media(chat_id, tg_message_id, user_id)
+    if kind != "image":
+        return None
+    sizes = _photo_sizes(msg)
+    # Never ask Telethon for an unspecified size or for the largest size.
+    # A small photo can have just one representation, its original.
+    candidates = [s for s in sizes[:-1] if max(s.w, s.h) <= 320
+                  and s.w * s.h < sizes[-1].w * sizes[-1].h]
+    if candidates:
+        try:
+            data = await msg.download_media(file=bytes, thumb=candidates[-1])
+        except Exception:
+            data = None  # The tiny inline image may still be available.
+        if data and len(data) <= 256 * 1024:
+            return data
+    from telethon.utils import stripped_photo_to_jpg
+    for size in getattr(msg.photo, "sizes", None) or []:
+        if getattr(size, "type", None) == "i" and getattr(size, "bytes", None):
+            return stripped_photo_to_jpg(size.bytes)
+    return None
+
+
+def download_photo_preview(chat_id, tg_message_id, user_id):
+    if not is_configured() or not telethon_available():
+        return None
+    try:
+        return _call(_download_photo_preview(chat_id, tg_message_id, user_id),
+                     timeout=12)
+    except Exception:  # Network/unavailable preview must never fetch the original.
+        logger.debug("Telegram preview unavailable", exc_info=True)
+        return None
+
+
+async def _download_message_media(chat_id, tg_message_id, user_id=None,
+                                  progress_callback=None):
+    """Загружает одно обычное медиа по явному запросу UI."""
+    msg, kind = await _lookup_message_media(chat_id, tg_message_id, user_id)
     loaded_kind, data = await _download_media_payload(
-        msg, kind, user_id=owner)
+        msg, kind, user_id=user_id, progress_callback=progress_callback)
     if loaded_kind is None or data is None:
         raise TelegramMediaUnavailableError(
             "Telegram не отдал медиа; попробуйте позже")
@@ -2681,7 +2748,8 @@ async def _download_message_media(chat_id, tg_message_id, user_id=None):
     }
 
 
-def download_message_media(chat_id, tg_message_id, user_id=None):
+def download_message_media(chat_id, tg_message_id, user_id=None,
+                           progress_callback=None):
     """Sync API для POST restore-маршрутов Flask.
 
     Возвращает dict с kind/data/mime/name/size или бросает
@@ -2691,7 +2759,8 @@ def download_message_media(chat_id, tg_message_id, user_id=None):
         raise TelegramMediaUnavailableError("Telegram-мост не настроен")
     try:
         return _call(_download_message_media(
-            chat_id, tg_message_id, user_id=user_id), timeout=90)
+            chat_id, tg_message_id, user_id=user_id,
+            progress_callback=progress_callback), timeout=90)
     except TelegramMediaUnavailableError:
         raise
     except FutureTimeoutError as exc:
@@ -5783,6 +5852,32 @@ async def _profile_media(client, action, peer, story_id):
     return (data, mime) if data else None
 
 
+async def _create_dialog(owner, kind, title, username, about):
+    from telethon import utils
+    from telethon.tl import functions, types
+
+    client = await _get_client(owner)
+    if not await client.is_user_authorized():
+        raise RuntimeError("Telegram не авторизован")
+    if kind == 'contact':
+        person = await client.get_entity('@' + username)
+        if not isinstance(person, types.User) or person.bot or person.is_self:
+            raise ValueError('not a contact')
+        await client(functions.contacts.AddContactRequest(
+            id=person, first_name=title, last_name='', phone=''))
+        return utils.get_peer_id(person), 'private'
+    if kind not in ('group', 'channel'):
+        raise ValueError('invalid type')
+    result = await client(functions.channels.CreateChannelRequest(
+        title=title, about=about, broadcast=kind == 'channel', megagroup=kind == 'group'))
+    entity = next(c for c in result.chats if isinstance(c, types.Channel) and c.creator)
+    return utils.get_peer_id(entity), kind
+
+
+def create_dialog(user_id, kind, title, username='', about=''):
+    return _call(_create_dialog(_normalize_user_id(user_id), kind, title, username, about))
+
+
 async def _profile_action(owner, action, changes, peer, photo):
     """Runs only on the owning bridge's event loop. None means the signed-in user."""
     from telethon.tl import functions, types
@@ -6425,7 +6520,7 @@ def set_archive(chat_id, archived=True, user_id=None):
 
 
 async def _send_message(chat_id, text, reply_to=None, parse_mode=None,
-                         silent=False, schedule=None, user_id=None):
+                         silent=False, schedule=None, user_id=None, quote=None):
     client = await _get_client(user_id)
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
@@ -6437,15 +6532,28 @@ async def _send_message(chat_id, text, reply_to=None, parse_mode=None,
     # Для scheduled-сообщений echo не придёт сразу, поэтому в self_sent
     # не пишем — оно нужно только для дедупа реального события.
     if not schedule:
+        plain = text
         if parse_mode == 'md':
             try:
                 from telethon.extensions import markdown as _tg_md
                 plain, _ = _tg_md.parse(text)
-                _recent_self_sent.append((int(chat_id), plain, time.monotonic()))
             except Exception:  # noqa: BLE001
-                _recent_self_sent.append((int(chat_id), text, time.monotonic()))
-        else:
-            _recent_self_sent.append((int(chat_id), text, time.monotonic()))
+                pass
+        _recent_self_sent.append((
+            _normalize_user_id(user_id), int(chat_id), plain, time.monotonic()))
+    if quote and reply_to:
+        from telethon.tl import types, functions
+        from telethon.extensions import markdown
+        plain, entities = markdown.parse(text) if parse_mode == 'md' else (text, None)
+        target = await client.get_input_entity(int(chat_id))
+        req = functions.messages.SendMessageRequest(
+            peer=target, message=plain, entities=entities, silent=silent,
+            schedule_date=schedule, reply_to=types.InputReplyToMessage(
+                reply_to_msg_id=reply_to, quote_text=quote[0], quote_offset=quote[1]))
+        result = await client(req)
+        if isinstance(result, types.UpdateShortSentMessage):
+            return result.id
+        return getattr(client._get_response_message(req, result, target), 'id', None)
     kwargs = {"reply_to": reply_to, "parse_mode": parse_mode}
     if silent:
         kwargs["silent"] = True
@@ -6456,7 +6564,7 @@ async def _send_message(chat_id, text, reply_to=None, parse_mode=None,
 
 
 def send_message(chat_id, text, reply_to=None, parse_mode=None,
-                  silent=False, schedule=None, user_id=None):
+                  silent=False, schedule=None, user_id=None, quote=None):
     """Отправляет текст в Telegram-чат от имени владельца аккаунта.
     `reply_to` — id telegram-сообщения, на которое отвечаем (или None).
     `parse_mode='md'` — Telethon разберёт markdown.
@@ -6466,12 +6574,12 @@ def send_message(chat_id, text, reply_to=None, parse_mode=None,
     if not is_configured() or not telethon_available():
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_send_message(chat_id, text, reply_to, parse_mode,
-                               silent, schedule, user_id=user_id))
+                               silent, schedule, user_id=user_id, quote=quote))
 
 
 async def _send_file(chat_id, data, filename, caption, reply_to=None,
                      parse_mode=None, silent=False, schedule=None,
-                     user_id=None, voice_note=False):
+                     user_id=None, voice_note=False, video_note=False):
     client = await _get_client(user_id)
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
@@ -6480,7 +6588,22 @@ async def _send_file(chat_id, data, filename, caption, reply_to=None,
     bio.name = filename or "file"
     kwargs = {"caption": caption or None, "reply_to": reply_to,
               "parse_mode": parse_mode}
-    if voice_note:
+    if video_note:
+        from telethon.tl.types import DocumentAttributeVideo
+        # The fast-start MP4 produced by the web app has a movie header
+        # before the media payload. Telethon with no hachoir reports 1x1.
+        index = data.find(b'mvhd', 0, 4096)
+        duration = 0
+        if index >= 0 and index + 36 <= len(data):
+            version = data[index + 4]
+            start = index + (24 if version else 16)
+            scale = int.from_bytes(data[start:start+4], 'big')
+            ticks = int.from_bytes(data[start+4:start+(12 if version else 8)], 'big')
+            duration = ticks / scale if scale else 0
+        kwargs.update(video_note=True, mime_type='video/mp4', attributes=[
+            DocumentAttributeVideo(duration=duration, w=384, h=384,
+                                   round_message=True, supports_streaming=True)])
+    elif voice_note:
         kwargs["voice_note"] = True
         if (filename or "").lower().endswith(".ogg"):
             kwargs["mime_type"] = "audio/ogg"
@@ -6508,7 +6631,7 @@ async def _send_file(chat_id, data, filename, caption, reply_to=None,
 
 def send_file(chat_id, data, filename, caption="", reply_to=None,
               parse_mode=None, silent=False, schedule=None, user_id=None,
-              voice_note=False):
+              voice_note=False, video_note=False):
     """Отправляет файл в Telegram-чат. Поддерживает `silent` (без звука)
     и `schedule` (отложенная отправка — datetime). Возвращает id
     отправленного Telegram-сообщения."""
@@ -6516,7 +6639,7 @@ def send_file(chat_id, data, filename, caption="", reply_to=None,
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_send_file(chat_id, data, filename, caption, reply_to,
                             parse_mode, silent, schedule, user_id=user_id,
-                            voice_note=voice_note),
+                            voice_note=voice_note, video_note=video_note),
                  timeout=120)
 
 
@@ -6660,7 +6783,7 @@ def queue_album(chat_id, items, caption="", callback=None, reply_to=None,
 
 async def _queued_file_send(chat_id, data, filename, caption, callback,
                             reply_to=None, parse_mode=None, silent=False,
-                            schedule=None, user_id=None, voice_note=False):
+                            schedule=None, user_id=None, voice_note=False, video_note=False):
     """Фоновая оболочка: Telethon работает в своём loop, callback с БД —
     в worker-thread, чтобы не задерживать входящие Telegram-события."""
     sent_id = None
@@ -6686,7 +6809,7 @@ async def _queued_file_send(chat_id, data, filename, caption, callback,
                 _send_file(
                     chat_id, payload, filename, caption, reply_to, parse_mode,
                     silent, schedule, user_id=user_id,
-                    voice_note=voice_note),
+                    voice_note=voice_note, video_note=video_note),
                 timeout=180)
     except Exception as exc:  # noqa: BLE001
         error = exc
@@ -6710,7 +6833,7 @@ async def _queued_file_send(chat_id, data, filename, caption, callback,
 
 def queue_file(chat_id, data, filename, caption="", callback=None,
                reply_to=None, parse_mode=None, silent=False, schedule=None,
-               user_id=None, voice_note=False):
+               user_id=None, voice_note=False, video_note=False):
     """Ставит медиа в уже существующий Telethon-loop и сразу возвращает
     concurrent Future. HTTP-запрос не ждёт загрузку файла в Telegram."""
     if not is_configured() or not telethon_available():
@@ -6732,7 +6855,7 @@ def queue_file(chat_id, data, filename, caption="", callback=None,
             _queued_file_send(
                 chat_id, data, filename, caption, callback, reply_to,
                 parse_mode, silent, schedule, user_id=user_id,
-                voice_note=voice_note),
+                voice_note=voice_note, video_note=video_note),
             _loop)
     except Exception:
         with _pending_file_sends_lock:
@@ -6840,16 +6963,47 @@ async def _fetch_forum_topics(chat_id: int, user_id=None) -> list:
             offset_topic=0, limit=100))
     except Exception:  # noqa: BLE001
         return []
+    messages = {m.id: m for m in getattr(res, "messages", [])}
+    users = {u.id: u for u in getattr(res, "users", [])}
+    group = next((c for c in getattr(res, "chats", []) if getattr(c, "forum", False)), None)
+    emoji_ids = [t.icon_emoji_id for t in res.topics if getattr(t, "icon_emoji_id", None)]
+    emoji = {}
+    if emoji_ids:
+        try:
+            from telethon.tl.functions.messages import GetCustomEmojiDocumentsRequest
+            docs = await client(GetCustomEmojiDocumentsRequest(document_id=emoji_ids))
+            emoji = {doc.id: attr.alt for doc in docs for attr in doc.attributes
+                     if getattr(attr, "alt", None)}
+        except Exception:
+            pass  # The colored initial remains available.
     out = []
     for t in (getattr(res, "topics", None) or []):
         tid = getattr(t, "id", None)
         title = getattr(t, "title", None)
         if tid is None or not title:
             continue
+        top = messages.get(getattr(t, "top_message", None))
+        sender = users.get(getattr(top, "sender_id", None)) or getattr(top, "sender", None)
+        date = getattr(top, "date", None)
+        settings = getattr(t, "notify_settings", None)
         out.append({
             "id": int(tid),
             "title": title,
             "top_message_id": getattr(t, "top_message", None),
+            "last_author": "Вы" if getattr(top, "out", False) else (_sender_name(sender) if sender else ""),
+            "last_preview": (getattr(top, "message", "") or "")[:100],
+            "last_time": date.astimezone().strftime("%H:%M") if date else "",
+            "last_at": date.isoformat() if date else None,
+            "unread": getattr(t, "unread_count", 0),
+            "read_inbox_max_id": getattr(t, "read_inbox_max_id", None),
+            "pinned": bool(getattr(t, "pinned", False)),
+            "closed": bool(getattr(t, "closed", False)),
+            "hidden": bool(getattr(t, "hidden", False)),
+            "muted": (_notify_settings_muted(settings)
+                      if getattr(settings, "mute_until", None) is not None else None),
+            "icon": emoji.get(getattr(t, "icon_emoji_id", None)),
+            "icon_color": getattr(t, "icon_color", None),
+            "participants_count": getattr(group, "participants_count", None),
         })
     return out
 
@@ -6890,19 +7044,157 @@ def invalidate_forum_topics_cache(chat_id: int = None):
     if chat_id is None:
         _forum_topics_cache.clear()
     else:
-        _forum_topics_cache.pop(int(chat_id), None)
+        for key in list(_forum_topics_cache):
+            if key[1] == int(chat_id):
+                _forum_topics_cache.pop(key, None)
+
+
+def cached_forum_topic(chat_id, topic_id, user_id):
+    topics, _ = _forum_topics_cache.get((_normalize_user_id(user_id), int(chat_id)), ([], None))
+    return next((t for t in topics if t["id"] == topic_id), {})
+
+
+def _forum_message_topic(msg):
+    header = getattr(msg, "reply_to", None)
+    if not getattr(header, "forum_topic", False):
+        return 1
+    return getattr(header, "reply_to_top_id", None) or getattr(header, "reply_to_msg_id", None)
+
+
+async def _refresh_channel(chat_id, owner):
+    """Fetch one broadcast peer's privileges and actual pinned posts on open."""
+    from telethon.tl.types import InputMessagesFilterPinned
+    from telethon.tl.functions.channels import GetFullChannelRequest
+    token = _lifecycle_token(owner)
+    client = await _get_client(owner)
+    if not await client.is_user_authorized():
+        return None
+    channel = await client.get_entity(int(chat_id))
+    if not getattr(channel, 'broadcast', False):
+        return None
+    rights = getattr(channel, 'admin_rights', None)
+    info = dict(can_post=bool(getattr(channel, 'creator', False)
+                              or getattr(rights, 'post_messages', False)),
+                subscribers=getattr(channel, 'participants_count', None),
+                pins=None)
+    if info['subscribers'] is None:
+        try:
+            full = await client(GetFullChannelRequest(channel))
+            info['subscribers'] = getattr(full.full_chat, 'participants_count', None)
+        except Exception:
+            logger.debug('Subscriber count unavailable', exc_info=True)
+    try:
+        posts = await client.get_messages(channel, limit=100, filter=InputMessagesFilterPinned())
+        by_id = {m.id: m for m in posts}
+        known = await asyncio.to_thread(_telegram_message_states, owner, chat_id, list(by_id))
+        existing = [(row[0], by_id[mid]) for mid, row in known.items() if mid in by_id]
+        if existing:
+            await asyncio.to_thread(_sync_telegram_message_snapshots, existing, owner)
+        title = _chat_title(channel)
+        for mid in sorted(by_id.keys() - known.keys()):
+            msg = by_id[mid]
+            text, kind = getattr(msg, 'message', None) or '', _media_kind(msg)
+            if not text and not kind:
+                continue
+            date = getattr(msg, 'date', None)
+            outgoing = bool(getattr(msg, 'out', False))
+            await _persist_telegram_message(
+                msg, chat_id, channel, title, 'channel', outgoing,
+                'Вы' if outgoing else title, kind, text, user_id=owner, client=client,
+                created_at=date.astimezone().replace(tzinfo=None) if date else None,
+                download_media=False, notify=False, expected_lifecycle=token)
+        info['pins'] = set(by_id)
+    except Exception:
+        logger.debug('Keeping cached Telegram channel pins', exc_info=True)
+    return info if token == _lifecycle_token(owner) else None
+
+
+def refresh_channel(chat_id, user_id):
+    if not is_configured() or not telethon_available():
+        return None
+    try:
+        return _call(_refresh_channel(chat_id, user_id), timeout=5)
+    except Exception:
+        logger.debug('Channel refresh unavailable', exc_info=True)
+        return None
+
+
+async def _refresh_forum_thread(chat_id, topic_id, owner):
+    """Fetch one topic explicitly. Telegram's regular dialog sync spans all topics."""
+    from telethon.tl.functions.messages import SearchRequest
+    from telethon.tl.types import InputMessagesFilterPinned
+    token = _lifecycle_token(owner)
+    client = await _get_client(owner)
+    if not await client.is_user_authorized():
+        return None
+    group = await client.get_entity(int(chat_id))
+    if not getattr(group, 'forum', False):
+        return None
+    recent = await client.get_messages(group, limit=40, reply_to=topic_id if topic_id != 1 else None)
+    pinned = None
+    try:
+        result = await client(SearchRequest(
+            peer=group, q='', filter=InputMessagesFilterPinned(), top_msg_id=topic_id,
+            min_date=None, max_date=None, offset_id=0, add_offset=0, limit=100,
+            max_id=0, min_id=0, hash=0))
+        pinned = {m.id: m for m in result.messages if _forum_message_topic(m) == topic_id}
+    except Exception:
+        pass  # Keep the local pins when search is unavailable.
+    by_id = {m.id: m for m in recent if _forum_message_topic(m) == topic_id}
+    by_id.update(pinned or {})
+    known = await asyncio.to_thread(_telegram_message_states, owner, chat_id, list(by_id))
+    for mid in sorted(by_id.keys() - known.keys()):
+        msg = by_id[mid]
+        text, kind = getattr(msg, 'message', None) or '', _media_kind(msg)
+        if not text and not kind:
+            continue
+        outgoing = bool(getattr(msg, 'out', False))
+        sender = getattr(msg, 'sender', None)
+        date = getattr(msg, 'date', None)
+        await _persist_telegram_message(
+            msg, chat_id, group, _chat_title(group), 'group', outgoing,
+            'Вы' if outgoing else _sender_name(sender), kind, text,
+            author_tg_chat_id=getattr(sender, 'id', None), user_id=owner, client=client,
+            created_at=date.astimezone().replace(tzinfo=None) if date else None,
+            download_media=False, notify=False, expected_lifecycle=token)
+    if token == _lifecycle_token(owner) and pinned is not None:
+        return set(pinned)
+    return None
+
+
+def refresh_forum_thread(chat_id, topic_id, user_id):
+    if not is_configured() or not telethon_available():
+        return None
+    try:
+        return _call(_refresh_forum_thread(chat_id, topic_id, user_id), timeout=5)
+    except Exception:
+        return None
+
+
+async def _forward_to_destination(client, source_chat_id, ids, target_chat_id, topic_id):
+    if topic_id and topic_id != 1:
+        from telethon.tl.functions.messages import ForwardMessagesRequest
+        request = ForwardMessagesRequest(
+            from_peer=await client.get_input_entity(int(source_chat_id)),
+            to_peer=await client.get_input_entity(int(target_chat_id)),
+            id=ids, top_msg_id=topic_id)
+        updates = await client(request)
+        return [update.message for update in updates.updates
+                if getattr(update, "message", None) is not None]
+    return await client.forward_messages(int(target_chat_id), ids, int(source_chat_id))
 
 
 async def _forward_message(source_chat_id, message_id, target_chat_id,
-                           user_id=None):
+                           user_id=None, topic_id=None):
     owner = _normalize_user_id(user_id)
     state = _state_for(owner)
     client = await _get_client(owner)
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
-    # forward_messages принимает list — берём первый из результата.
-    res = await client.forward_messages(
-        int(target_chat_id), [int(message_id)], int(source_chat_id))
+    res = await _forward_to_destination(client, source_chat_id, [int(message_id)],
+                                        target_chat_id, topic_id)
+    if not res:
+        return None
     msg = res[0] if isinstance(res, list) else res
 
     # Записываем пересланное сразу в нашу БД, иначе UI ждёт NewMessage-эха
@@ -6934,17 +7226,17 @@ async def _forward_message(source_chat_id, message_id, target_chat_id,
     return getattr(msg, "id", None)
 
 
-def forward_message(source_chat_id, message_id, target_chat_id, user_id=None):
+def forward_message(source_chat_id, message_id, target_chat_id, user_id=None, topic_id=None):
     """Пересылает сообщение из source-чата в target-чат через Telethon.
     Возвращает id нового сообщения в target."""
     if not is_configured() or not telethon_available():
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_forward_message(source_chat_id, message_id, target_chat_id,
-                                  user_id=user_id))
+                                  user_id=user_id, topic_id=topic_id))
 
 
 async def _forward_messages_bulk(source_chat_id, message_ids, target_chat_id,
-                                 user_id=None):
+                                 user_id=None, topic_id=None):
     """Массовый forward — одним запросом гонит несколько сообщений.
     Telegram сохраняет порядок и группирует медиа-альбомы. Локально для
     каждого результата пишем Messages+Attachment, чтобы UI не ждал echo."""
@@ -6954,8 +7246,8 @@ async def _forward_messages_bulk(source_chat_id, message_ids, target_chat_id,
     if not await client.is_user_authorized():
         raise RuntimeError("Telegram не авторизован")
     ids = [int(x) for x in message_ids]
-    res = await client.forward_messages(
-        int(target_chat_id), ids, int(source_chat_id))
+    res = await _forward_to_destination(client, source_chat_id, ids,
+                                        target_chat_id, topic_id)
     msgs = res if isinstance(res, list) else [res]
     sent_ids = []
     try:
@@ -6990,12 +7282,12 @@ async def _forward_messages_bulk(source_chat_id, message_ids, target_chat_id,
 
 
 def forward_messages_bulk(source_chat_id, message_ids, target_chat_id,
-                          user_id=None):
+                          user_id=None, topic_id=None):
     """Sync-обёртка: пересылает список сообщений одним вызовом."""
     if not is_configured() or not telethon_available():
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_forward_messages_bulk(
-        source_chat_id, message_ids, target_chat_id, user_id=user_id),
+        source_chat_id, message_ids, target_chat_id, user_id=user_id, topic_id=topic_id),
         timeout=120)
 
 
@@ -7094,6 +7386,38 @@ def sticker_pack_from_message(chat_id, message_id, user_id=None):
         raise RuntimeError("Telegram-мост не настроен")
     return _call(_sticker_pack_from_message(
         chat_id, message_id, user_id=user_id), timeout=90)
+
+
+async def _reaction_options(chat_id, user_id):
+    """Only standard emoji allowed in this dialog and included in this account."""
+    from telethon.tl import functions, types
+    client = await _get_client(user_id)
+    if not await client.is_user_authorized():
+        raise RuntimeError("Telegram не авторизован")
+    peer = await client.get_input_entity(int(chat_id))
+    rules = None
+    if isinstance(peer, types.InputPeerChannel):
+        info = await client(functions.channels.GetFullChannelRequest(channel=peer))
+        rules = info.full_chat.available_reactions
+    elif isinstance(peer, types.InputPeerChat):
+        info = await client(functions.messages.GetFullChatRequest(chat_id=peer.chat_id))
+        rules = info.full_chat.available_reactions
+    if isinstance(rules, types.ChatReactionsNone):
+        return []
+    allowed = None
+    if isinstance(rules, types.ChatReactionsSome):
+        allowed = {r.emoticon for r in rules.reactions if isinstance(r, types.ReactionEmoji)}
+        if not allowed:
+            return []
+    available = await client(functions.messages.GetAvailableReactionsRequest(hash=0))
+    premium = bool(getattr(await client.get_me(), 'premium', False))
+    return [dict(emoji=item.reaction, title=item.title) for item in available.reactions
+            if not item.inactive and (not item.premium or premium)
+            and (allowed is None or item.reaction in allowed)]
+
+
+def reaction_options(chat_id, user_id):
+    return _call(_reaction_options(chat_id, user_id), timeout=12)
 
 
 async def _send_reaction(chat_id, message_id, emoji, user_id=None):

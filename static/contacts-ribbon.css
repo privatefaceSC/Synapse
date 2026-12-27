@@ -1,0 +1,75 @@
+@media (max-width:767.98px) {
+    #mob-title {
+        margin-left:calc(var(--story-shift, 0px) * (1 - var(--mob-pull, 0)));
+        transition:margin-left .23s ease;
+        height:44px;
+    }
+    #mob-title:disabled { opacity:1; cursor:default; -webkit-text-fill-color:currentColor }
+    #mob-stories {
+        --open:var(--mob-pull, 0);
+        position:relative;
+        display:block;
+        flex:none;
+        height:calc(94px * var(--open));
+        transition:height .23s ease;
+        background:var(--card);
+    }
+    #col-list:is(.mob-editing,.mob-searching) #mob-stories { display:none }
+    #col-list .archive-head ~ #mob-stories { --open:1 }
+    /* The viewport extends over the header. Only an author's button owns taps
+       there, so Edit, Chats and Compose remain available throughout a pull. */
+    .mob-story-track {
+        display:flex; position:absolute; inset:-64px 0 0;
+        align-items:flex-start;
+        padding:66px 8px 0;
+        overflow:hidden;
+        overscroll-behavior-x:contain;
+        pointer-events:none;
+        scrollbar-width:none;
+    }
+    .mob-story-track::-webkit-scrollbar { display:none }
+    #col-list.mob-expanded .mob-story-track,
+    #col-list .archive-head ~ #mob-stories .mob-story-track { overflow-x:auto }
+    #mob-stories button {
+        position:relative;
+        flex:0 0 76px;
+        min-width:0;
+        margin:0 auto;
+        display:grid; justify-items:center; gap:5px;
+        pointer-events:auto;
+        transform-origin:50% 31px;
+        transform:translate(calc((var(--dx, 0px) + var(--scroll-x, 0px)) * (1 - var(--open))),
+                            calc(-65px * (1 - var(--open)))) scale(calc(.5 + .5 * var(--open)));
+        transition:transform .23s ease, opacity .23s ease;
+        -webkit-user-select:none; user-select:none;
+        -webkit-touch-callout:none;
+    }
+    #mob-stories button:nth-child(n+4) { opacity:var(--open) }
+    #col-list:not(.mob-expanded) #mob-head ~ #mob-stories button:nth-child(n+4) { pointer-events:none }
+    #mob-stories .story-ring {
+        display:block;
+        border-radius:50%;
+        padding:2px;
+        box-shadow:0 0 0 2px var(--card);
+        --seen:color-mix(in srgb,var(--dim) 52%,var(--card));
+    }
+    #mob-stories .story-face {
+        display:grid; place-items:center;
+        width:58px; height:58px;
+        border:3px solid var(--card);
+        border-radius:50%;
+        font-size:22px; color:white; font-weight:600;
+        position:relative;
+    }
+    #mob-stories img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; border-radius:50% }
+    #mob-stories .story-label {
+        font-size:12px; line-height:16px; max-width:74px;
+        text-overflow:ellipsis; overflow:hidden; white-space:nowrap;
+        opacity:clamp(0, 2 * var(--open) - 1, 1);
+        transition:opacity .23s ease;
+    }
+    #mob-stories .seen .story-label { color:var(--dim) }
+    #col-list.mob-pulling :is(#mob-title,#mob-stories,#mob-stories button,#mob-stories .story-label) {
+        transition:none;
+    }
+}
