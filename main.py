@@ -2262,6 +2262,7 @@ def _manual_send_duplicate_payload(db, msg, user_id: int) -> dict:
         'messenger_name': msg.messenger_name,
         'album_id': (str(msg.tg_grouped_id)
                      if msg.tg_grouped_id is not None else None),
+        'tg_read': bool(msg.tg_read_at) if msg.tg_message_id else None,
         'client_send_key': getattr(msg, 'notification_dedup_key', None),
         'media': bool(getattr(msg, 'media', [])),
         'queued': getattr(msg, 'delivery_status', None) == 'sending',

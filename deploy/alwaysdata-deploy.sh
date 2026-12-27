@@ -49,3 +49,24 @@ if [[ -x .venv/bin/python && -d "$pip_cache" &&
   .venv/bin/python -m pip --cache-dir "$pip_cache" cache purge >/dev/null 2>&1 ||
     echo "Skipped pip cache cleanup"
 fi
+
+# Expose health checks only. Paths, log contents and account statistics do
+# not belong in the public build log.
+if [[ -f media/.cache-trim-v5.stamp ]] &&
+   [[ -n "$(find media/.cache-trim-v5.stamp -mmin -20 -print -quit)" ]]; then
+  echo "Media maintenance: recent pass"
+else
+  echo "Media maintenance: waiting for the first pass"
+fi
+if [[ -d media ]]; then
+  usage="$(du -sk media 2>/dev/null | cut -f1)" || usage=""
+  if [[ "$usage" =~ ^[0-9]+$ ]]; then
+    if (( usage >= 350 * 1024 )); then
+      echo "Media maintenance: above configured target"
+    elif (( usage >= 192 * 1024 )); then
+      echo "Media maintenance: below configured target"
+    else
+      echo "Media maintenance: below fallback target"
+    fi
+  fi
+fi
