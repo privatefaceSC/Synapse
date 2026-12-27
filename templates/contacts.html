@@ -9416,6 +9416,20 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
 
     const AUTO_MEDIA_MARGIN_PX = 640;
     let automaticMediaTimer = null;
+    const automaticMediaChecks = new Map();
+
+    function mayPrefetchTelegramVideo(url) {
+        const now = Date.now();
+        const cached = automaticMediaChecks.get(url);
+        if (cached && cached.until > now) return cached.promise;
+        const promise = fetch(url, {method: 'HEAD', credentials: 'same-origin'})
+            .then(response => response.status === 200)
+            .catch(() => false);
+        automaticMediaChecks.set(url, {until: now + 60000, promise});
+        if (automaticMediaChecks.size > 100)
+            automaticMediaChecks.delete(automaticMediaChecks.keys().next().value);
+        return promise;
+    }
 
     function mediaNearScrollViewport(element, container) {
         if (!element || !container || !element.isConnected) return false;
@@ -9423,6 +9437,26 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         const viewport = container.getBoundingClientRect();
         return target.bottom >= viewport.top - AUTO_MEDIA_MARGIN_PX
             && target.top <= viewport.bottom + AUTO_MEDIA_MARGIN_PX;
+    }
+
+    function activateStreamVideo(button, mediaUrl, autoplay) {
+        const remoteWrap = button.closest('.media-remote-wrap');
+        if (!remoteWrap) return;
+        const kind = button.dataset.mediaKind || 'video';
+        const wrap = document.createElement('span');
+        wrap.className = kind === 'video_note'
+            ? 'media-vnote-wrap deferred' : 'media-video-wrap deferred';
+        wrap.dataset.videoSrc = mediaUrl;
+        wrap.dataset.videoKind = kind;
+        wrap.innerHTML = '<button type="button" class="media-video-load">'
+            + '<span class="media-video-load-ico">' + window.synapseIcon('play') + '</span>'
+            + '<strong>Видео</strong><small>Нажмите для воспроизведения</small></button>'
+            + (kind === 'video' ? '<span class="media-video-ui" aria-hidden="true">'
+               + '<span class="video-mini-btn"></span><span class="video-progress">'
+               + '<span class="video-progress-fill"></span></span>'
+               + '<span class="video-duration">0:00</span></span>' : '');
+        remoteWrap.replaceWith(wrap);
+        window.loadDeferredVideo(wrap, autoplay);
     }
 
     function runAutomaticMediaLoad(container) {
@@ -9438,11 +9472,39 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         ).forEach(wrap => {
             const local = wrap.dataset.videoSrc.startsWith('blob:')
                 || (wrap.dataset.videoKind === 'video_note' && window.synapseRound?.poster(wrap));
+            if (!local && currentMessenger === 'Telegram'
+                    && currentContactChatType !== 'private') return;
             if ((!local && videoBudget <= 0) || wrap.classList.contains('load-error')
                     || !mediaNearScrollViewport(wrap, root)) return;
             if (window.loadDeferredVideo(wrap, false) && !local) videoBudget -= 1;
         });
 
+        // Only a visible private chat may prefetch video metadata. The
+        // server checks both chat type and duration before contacting media.
+        if (currentMessenger === 'Telegram' && currentContactChatType === 'private') {
+            const contactAtStart = currentContactId;
+            root.querySelectorAll('.media-remote-load[data-media-kind][data-restore-url]')
+                .forEach(button => {
+                    if (videoBudget <= 0 || button.dataset.autoTried
+                            || !['video', 'video_note'].includes(button.dataset.mediaKind)
+                            || !mediaNearScrollViewport(button, root)) return;
+                    const match = /^\/attachments\/(\d+)\/restore$/.exec(
+                        button.dataset.restoreUrl || '');
+                    if (!match) return;
+                    videoBudget -= 1;
+                    button.dataset.autoTried = '1';
+                    const url = '/attachments/' + match[1] + '/telegram-stream?auto=1';
+                    mayPrefetchTelegramVideo(url)
+                        .then(allowed => {
+                            if (allowed && button.isConnected
+                                    && currentContactId === contactAtStart
+                                    && currentMessenger === 'Telegram'
+                                    && currentContactChatType === 'private') {
+                                activateStreamVideo(button, url, false);
+                            }
+                        }).catch(() => { /* Keep the manual load button. */ });
+                });
+        }
     }
 
     function scheduleAutomaticMediaLoad(container, delayMs) {
@@ -9914,6 +9976,21 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
         e.stopPropagation();
         const restoreUrl = button.dataset.restoreUrl || '';
         if (!restoreUrl) return;
+        // Start the video from the actual tap. iOS may reject playback
+        // if it begins only after an asynchronous POST has completed.
+        const directAttachment = /^\/attachments\/(\d+)\/restore$/.exec(restoreUrl);
+        const directKind = button.dataset.mediaKind || button.dataset.galleryKind || '';
+        if (directAttachment && ['video', 'video_note'].includes(directKind)) {
+            const streamUrl = '/attachments/' + directAttachment[1] + '/telegram-stream';
+            if (directKind === 'video_note' && button.closest('.media-remote-wrap')) {
+                activateStreamVideo(button, streamUrl, true);
+                return;
+            }
+            if (window.openProfileVideo) {
+                window.openProfileVideo(streamUrl);
+                return;
+            }
+        }
         const previousHtml = button.innerHTML;
         button.dataset.restoreBusy = '1';
         button.disabled = true;
@@ -9983,9 +10060,9 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
             }
             if (!ready) throw new Error('Telegram слишком долго загружает файл');
 
-            const mediaUrl = button.dataset.mediaUrl
+            const mediaUrl = (data.attachment && data.attachment.url)
                 || data.url || data.attachment_url
-                || (data.attachment && data.attachment.url) || '';
+                || button.dataset.mediaUrl || '';
             const galleryKind = button.dataset.galleryKind || '';
             const galleryCell = button.closest('.gallery-cell.remote');
             const galleryItem = button.closest('.gallery-item');
@@ -10021,15 +10098,30 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
                     + '<strong>Файл загружен</strong>'
                     + '<small>Нажмите, чтобы скачать</small>';
                 button.replaceWith(download);
+            } else if (data.stream && remoteWrap && mediaUrl) {
+                const kind = button.dataset.mediaKind || '';
+                if (kind === 'image' || kind === 'photo') {
+                    const image = document.createElement('img');
+                    image.className = 'media-img';
+                    image.src = mediaUrl;
+                    image.dataset.full = mediaUrl;
+                    image.loading = 'lazy';
+                    image.alt = 'Фото';
+                    remoteWrap.replaceWith(image);
+                } else if (kind === 'video' || kind === 'video_note') {
+                    activateStreamVideo(button, mediaUrl, true);
+                }
             } else {
                 if (hint) hint.textContent = 'Загружено';
             }
 
             // availability входит в сигнатуру, поэтому новая локальная
             // версия перерисуется, даже если текст сообщения не менялся.
-            lastSig = '';
-            await pollMessages();
-            scheduleMessagePoll(0);
+            if (!data.stream) {
+                lastSig = '';
+                await pollMessages();
+                scheduleMessagePoll(0);
+            }
         } catch (err) {
             if (!button.isConnected) return;
             button.innerHTML = previousHtml;
@@ -14388,7 +14480,7 @@ window.loadDeferredVideo = function loadDeferredVideo(wrap, autoplay) {
     // Инициализация. Если сервер отрисовал чат (прямой заход /contacts/<id>) —
     // подхватываем его: фиксируем состояние истории и запускаем поллинг.
     if (currentContactId) {
-        currentMessenger = messengerFromUrl();
+        currentMessenger = messengerFromUrl() || initialFeedHeader?.dataset.service || null;
         currentTopicId = topicIdFromUrl();
         if (feed.querySelector('[data-is-forum="1"]')) {
             // Direct links need the same two history entries as a list tap.

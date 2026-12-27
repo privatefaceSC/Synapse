@@ -551,35 +551,38 @@ def _media_store_has_capacity(incoming_size=0):
     return _media_store_usage_bytes() + max(0, int(incoming_size or 0)) <= limit
 
 
+def _automatic_video_duration_allowed(msg):
+    try:
+        limit = max(1, int(os.environ.get(
+            "TELEGRAM_AUTO_VIDEO_MAX_SECONDS",
+            str(_DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS))))
+    except ValueError:
+        limit = _DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS
+    file_obj = getattr(msg, "file", None)
+    durations = [getattr(file_obj, "duration", None)]
+    durations.extend(getattr(attribute, "duration", None)
+                     for attribute in (getattr(
+                         getattr(msg, "document", None), "attributes", None) or []))
+    known_duration = False
+    for duration in durations:
+        try:
+            seconds = float(duration)
+            if not math.isfinite(seconds) or seconds <= 0:
+                continue
+            known_duration = True
+            if seconds > limit:
+                return False
+        except (TypeError, ValueError, OverflowError):
+            continue
+    return known_duration
+
+
 def _background_media_allowed(msg, kind):
     """Keep automatic downloads out of the upload reserve without blocking Telethon."""
     if getattr(getattr(msg, "media", None), "ttl_seconds", None):
         return True
-    if kind in ("video", "video_note"):
-        try:
-            limit = max(1, int(os.environ.get(
-                "TELEGRAM_AUTO_VIDEO_MAX_SECONDS",
-                str(_DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS))))
-        except ValueError:
-            limit = _DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS
-        file_obj = getattr(msg, "file", None)
-        durations = [getattr(file_obj, "duration", None)]
-        durations.extend(getattr(attribute, "duration", None)
-                         for attribute in (getattr(
-                             getattr(msg, "document", None), "attributes", None) or []))
-        known_duration = False
-        for duration in durations:
-            try:
-                seconds = float(duration)
-                if not math.isfinite(seconds) or seconds <= 0:
-                    continue
-                known_duration = True
-                if seconds > limit:
-                    return False
-            except (TypeError, ValueError, OverflowError):
-                continue
-        if not known_duration:
-            return False
+    if kind in ("video", "video_note") and not _automatic_video_duration_allowed(msg):
+        return False
     if kind not in _REMOTE_ATTACHMENT_KINDS or not storage_budget.account_quota():
         return True
     target = _media_cache_target_bytes()
@@ -1727,7 +1730,8 @@ async def _handle_message(event, user_id=None, client=None,
     # после открытия в Telegram оно может исчезнуть. Обычные фото/файлы
     # остаются на прежнем ленивом пути ниже.
     media = getattr(msg, "media", None)
-    if kind is not None and getattr(media, "ttl_seconds", None):
+    if (kind is not None and getattr(media, "ttl_seconds", None)
+            and (kind not in ("video", "video_note") or event.is_private)):
         loaded_kind, loaded_data = await _download_media_payload(
             msg, kind, user_id=user_id)
         if loaded_kind is not None and loaded_data is not None:
@@ -1880,7 +1884,8 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     data = None
     if preloaded_media is not None:
         kind, data = preloaded_media
-    elif download_media and kind != "image" and _background_media_allowed(msg, kind):
+    elif (download_media and kind not in ("image", "video", "video_note")
+          and _background_media_allowed(msg, kind)):
         loaded_kind, data = await _download_media_payload(msg, kind, user_id=user_id)
         # If a file exceeds the download limit or Telegram is unavailable,
         # retain its type so the message still gets a lazy attachment.
@@ -2408,6 +2413,8 @@ async def _repair_telegram_media(message_id, msg, kind, user_id=None,
     # повторный catch-up или явный клик смогут докачать его.
     _ensure_message_attachment_stub(
         message_id, msg, kind, user_id=owner)
+    if kind in ("image", "video", "video_note"):
+        return False
     if not _background_media_allowed(msg, kind):
         return False
     loaded_kind, data = await _download_media_payload(
@@ -2793,6 +2800,105 @@ async def _lookup_message_media(chat_id, tg_message_id, user_id=None):
             "Одноразовое Telegram-медиа нельзя загрузить повторно")
 
     return msg, kind
+
+
+async def _prepare_telegram_media_stream(chat_id, tg_message_id, user_id):
+    """Resolve the current Telegram location without saving the file."""
+    from telethon.tl import types
+
+    msg, kind = await _lookup_message_media(chat_id, tg_message_id, user_id)
+    if kind not in ("image", "video", "video_note"):
+        raise TelegramMediaUnavailableError("Этот тип медиа нельзя открыть потоком")
+    client = await _get_client(user_id)
+    file_obj = getattr(msg, "file", None)
+    mime = getattr(file_obj, "mime_type", None) or (
+        "image/jpeg" if kind == "image" else "video/mp4")
+    location = getattr(msg, "media", None)
+    dc_id = None
+    embedded = None
+    if kind == "image":
+        photo = getattr(msg, "photo", None)
+        sizes = _photo_sizes(msg)
+        if not photo or not sizes:
+            raise TelegramMediaUnavailableError("Размер фото недоступен")
+        largest = sizes[-1]
+        embedded = getattr(largest, "bytes", None)
+        if embedded is not None:
+            embedded = bytes(embedded)
+            size = len(embedded)
+        else:
+            progressive = getattr(largest, "sizes", None)
+            size = max(progressive) if progressive else getattr(largest, "size", None)
+            location = types.InputPhotoFileLocation(
+                id=photo.id, access_hash=photo.access_hash,
+                file_reference=photo.file_reference, thumb_size=largest.type)
+            dc_id = photo.dc_id
+    else:
+        size = getattr(getattr(msg, "document", None), "size", None)
+        if size is None:
+            size = getattr(file_obj, "size", None)
+    try:
+        size = int(size)
+    except (TypeError, ValueError, OverflowError):
+        size = 0
+    if size <= 0:
+        raise TelegramMediaUnavailableError("Размер медиа недоступен")
+    return {"client": client, "location": location, "dc_id": dc_id,
+            "size": size, "mime": mime, "kind": kind, "embedded": embedded,
+            "auto_allowed": (kind in ("video", "video_note")
+                             and _automatic_video_duration_allowed(msg))}
+
+
+def prepare_telegram_media_stream(chat_id, tg_message_id, user_id):
+    if not is_configured() or not telethon_available():
+        raise TelegramMediaUnavailableError("Telegram-мост не настроен")
+    try:
+        return _call(_prepare_telegram_media_stream(
+            chat_id, tg_message_id, user_id), timeout=20)
+    except TelegramMediaUnavailableError:
+        raise
+    except Exception as exc:
+        raise TelegramMediaUnavailableError(
+            "Не удалось получить медиа из Telegram") from exc
+
+
+def iter_telegram_media_stream(info, start, length):
+    """Relay bounded chunks from Telegram to the requesting browser."""
+    remaining = int(length)
+    embedded = info.get("embedded")
+    if embedded is not None:
+        yield embedded[start:start + remaining]
+        return
+    iterator = None
+    async def open_iterator():
+        nonlocal iterator
+        iterator = info["client"].iter_download(
+            info["location"], offset=start, chunk_size=512 * 1024,
+            request_size=512 * 1024, file_size=info["size"],
+            dc_id=info.get("dc_id")).__aiter__()
+        return bytes(await iterator.__anext__())
+    async def next_chunk():
+        return bytes(await iterator.__anext__())
+    try:
+        chunk = _call(open_iterator(), timeout=30)
+        while remaining:
+            if not chunk:
+                raise TelegramMediaUnavailableError("Telegram прервал передачу")
+            yield chunk[:remaining]
+            remaining -= min(len(chunk), remaining)
+            if remaining:
+                chunk = _call(next_chunk(), timeout=30)
+    except TelegramMediaUnavailableError:
+        raise
+    except Exception as exc:
+        raise TelegramMediaUnavailableError(
+            "Не удалось получить данные из Telegram") from exc
+    finally:
+        if iterator is not None:
+            try:
+                _call(iterator.close(), timeout=5)
+            except Exception:
+                logger.debug("Telegram stream cleanup failed", exc_info=True)
 
 
 async def _download_photo_preview(chat_id, tg_message_id, user_id):
@@ -3263,7 +3369,8 @@ async def _handle_edited(event, user_id=None):
     new_kind = _media_kind(msg)
     saved_kind = None
     media_data = None
-    if not target_has_media and new_kind is not None:
+    if (not target_has_media and new_kind is not None
+            and new_kind not in ("image", "video", "video_note")):
         # Telegram download может ждать сеть десятки секунд.
         # В это время ни одна SQLite-сессия не остаётся открытой.
         saved_kind, media_data = await _download_media_payload(

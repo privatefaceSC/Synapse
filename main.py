@@ -99,6 +99,7 @@ _TELEGRAM_RESTORABLE_MEDIA_KINDS = {
 _MEDIA_RESTORE_WORKERS = 2
 _MEDIA_RESTORE_MAX_PENDING = 8
 _MEDIA_RESTORE_MAX_PER_USER = 2
+_telegram_stream_slots = threading.BoundedSemaphore(2)
 _media_restore_locks = tuple(threading.Lock() for _ in range(64))
 _media_restore_slots = threading.BoundedSemaphore(_MEDIA_RESTORE_WORKERS)
 _media_restore_jobs = {}
@@ -443,6 +444,28 @@ def _attachment_availability(attachment, message):
     if _telegram_media_is_restorable(message, getattr(attachment, 'kind', None)):
         return 'remote'
     return 'missing'
+
+
+def _single_media_range(header, size):
+    """Return one inclusive HTTP byte range, or None for an invalid range."""
+    if not header:
+        return (0, size - 1)
+    if len(header) > 128:
+        return None
+    match = re.fullmatch(r'bytes=(\d*)-(\d*)', header.strip())
+    if not match or not any(match.groups()):
+        return None
+    left, right = match.groups()
+    if not left:
+        suffix = int(right)
+        if suffix <= 0:
+            return None
+        return (max(0, size - suffix), size - 1)
+    start = int(left)
+    end = int(right) if right else size - 1
+    if start >= size or end < start:
+        return None
+    return (start, min(end, size - 1))
 
 
 def _cached_tg_avatar_photo_id(contact):
@@ -10651,6 +10674,124 @@ def register_routes(app: Flask) -> None:
         return _private_media_response(
             full, mime, f'attachment:{attachment_id}', touch=touch)
 
+    @app.route('/attachments/<int:attachment_id>/telegram-stream', methods=['GET', 'HEAD'])
+    def attachment_telegram_stream(attachment_id):
+        """Serve Telegram photos and videos without creating a disk copy."""
+        from data import telegram_bridge
+        from data.attachments import Attachment
+
+        user_id = session.get('user_id')
+        if not user_id:
+            abort(401)
+        db = get_db()
+        attachment = (db.query(Attachment)
+                      .filter(Attachment.id == attachment_id,
+                              Attachment.user_id == user_id).first())
+        if attachment is None or attachment.kind not in ('image', 'video', 'video_note'):
+            abort(404)
+        message = db.get(Messages, attachment.message_id)
+        handle = _telegram_media_restore_handle(db, user_id, message, attachment.kind)
+        if handle is None:
+            abort(404)
+        automatic = request.args.get('auto') == '1'
+        if automatic and (attachment.kind not in ('video', 'video_note')
+                          or handle.tg_chat_type != 'private'):
+            abort(404)
+        chat_id, tg_id = int(handle.tg_chat_id), int(message.tg_message_id)
+        expected_kind = attachment.kind
+        message_id = int(message.id)
+        db.rollback()
+
+        if not _telegram_stream_slots.acquire(blocking=False):
+            return 'Слишком много загрузок. Повторите позже.', 429
+        released = False
+        def release_slot():
+            nonlocal released
+            if not released:
+                released = True
+                _telegram_stream_slots.release()
+
+        try:
+            info = telegram_bridge.prepare_telegram_media_stream(chat_id, tg_id, user_id)
+            if info['kind'] != expected_kind:
+                raise telegram_bridge.TelegramMediaUnavailableError(
+                    'Медиа в Telegram изменилось')
+            if automatic and not info.get('auto_allowed'):
+                release_slot()
+                return Response(status=204, headers={'Cache-Control': 'no-store'})
+            # Recheck access after the network request.
+            db.expire_all()
+            attachment = (db.query(Attachment)
+                          .filter_by(id=attachment_id, user_id=user_id,
+                                     message_id=message_id).first())
+            message = db.get(Messages, message_id)
+            handle = _telegram_media_restore_handle(db, user_id, message, expected_kind)
+            if (attachment is None or attachment.kind != expected_kind or handle is None
+                    or handle.tg_chat_id != chat_id or message.tg_message_id != tg_id
+                    or (automatic and handle.tg_chat_type != 'private')):
+                abort(404)
+            db.rollback()
+            size = info['size']
+            header = request.headers.get('Range')
+            byte_range = _single_media_range(header, size)
+            if byte_range is None:
+                release_slot()
+                return Response(status=416, headers={'Content-Range': f'bytes */{size}'})
+            start, end = byte_range
+            length = end - start + 1
+            mime = str(info.get('mime') or '').lower()
+            if expected_kind == 'image':
+                mime = 'image/jpeg'
+            elif mime not in ('video/mp4', 'video/quicktime', 'video/webm',
+                              'video/ogg', 'video/x-matroska'):
+                mime = 'video/mp4'
+            headers = {'Accept-Ranges': 'bytes', 'Content-Length': str(length),
+                       'Cache-Control': 'private, max-age=300',
+                       'Vary': 'Cookie', 'X-Content-Type-Options': 'nosniff',
+                       'X-Accel-Buffering': 'no'}
+            if header:
+                headers['Content-Range'] = f'bytes {start}-{end}/{size}'
+            if request.method == 'HEAD':
+                release_slot()
+                return Response(status=206 if header else 200, headers=headers,
+                                content_type=mime)
+            chunks = telegram_bridge.iter_telegram_media_stream(info, start, length)
+            def close_chunks():
+                close = getattr(chunks, 'close', None)
+                if close:
+                    close()
+            try:
+                first = next(chunks)
+                if not first:
+                    raise telegram_bridge.TelegramMediaUnavailableError(
+                        'Telegram прервал передачу')
+            except StopIteration:
+                close_chunks()
+                raise telegram_bridge.TelegramMediaUnavailableError(
+                    'Telegram не вернул данные')
+            except Exception:
+                close_chunks()
+                raise
+            def relay():
+                try:
+                    yield first
+                    yield from chunks
+                finally:
+                    try:
+                        close_chunks()
+                    finally:
+                        release_slot()
+            response = Response(relay(), status=206 if header else 200,
+                                headers=headers, content_type=mime)
+            response.call_on_close(release_slot)
+            return response
+        except telegram_bridge.TelegramMediaUnavailableError as exc:
+            release_slot()
+            return str(exc), 409
+        except Exception:
+            release_slot()
+            raise
+
     @app.route('/attachments/<int:attachment_id>/restore', methods=['POST'])
     def attachment_restore_from_telegram(attachment_id):
         """Явно возвращает вытесненный Telegram-файл в локальный кэш."""
@@ -10686,6 +10827,14 @@ def register_routes(app: Flask) -> None:
                     'availability': 'local',
                     'url': f'/attachments/{attachment.id}',
                 },
+            })
+        if attachment.kind in ('image', 'video', 'video_note'):
+            return jsonify({
+                'ok': True, 'status': 'ready', 'stream': True,
+                'attachment': {'id': attachment.id, 'kind': attachment.kind,
+                               'mime': attachment.mime, 'name': attachment.original_name,
+                               'availability': 'remote',
+                               'url': f'/attachments/{attachment.id}/telegram-stream'},
             })
         restore_message_id = int(message.id)
         restore_attachment_id = int(attachment.id)
@@ -10805,6 +10954,14 @@ def register_routes(app: Flask) -> None:
                         'availability': 'local',
                         'url': f'/attachments/{attachment.id}',
                     },
+                })
+            if attachment.kind in ('image', 'video', 'video_note'):
+                return jsonify({
+                    'ok': True, 'status': 'ready', 'stream': True,
+                    'attachment': {'id': attachment.id, 'kind': attachment.kind,
+                                   'mime': attachment.mime, 'name': attachment.original_name,
+                                   'availability': 'remote',
+                                   'url': f'/attachments/{attachment.id}/telegram-stream'},
                 })
         restore_message_id = int(message.id)
         restore_attachment_id = int(attachment.id)

@@ -561,6 +561,8 @@
             observer.unobserve(row);
             const media = $('audio,video',row);
             if (!media || !row.isConnected) continue;
+            if (media.tagName === 'VIDEO' && current?.service === 'Telegram'
+                    && (current.group || current.channel)) continue;
             media.onloadedmetadata = () => {
                 const duration = $('.duration',row);
                 if (duration && Number.isFinite(media.duration)) duration.textContent = player.time(media.duration)+' · ';
@@ -770,6 +772,14 @@
                     data = await api(item.restore_url,new URLSearchParams());
                     if (data.status==='loading') await new Promise(resolve=>setTimeout(resolve,1200));
                 } while (data.status==='loading' && node.isConnected);
+                if (data.stream && data.attachment?.url) {
+                    if (item.kind === 'video' && window.openProfileVideo)
+                        window.openProfileVideo(data.attachment.url);
+                    else if (item.kind === 'image' && window.__skillwoodOpenAvatars)
+                        window.__skillwoodOpenAvatars([data.attachment.url]);
+                    else jump(item);
+                    return;
+                }
                 if (node.isConnected) switchTab(tab);
             } finally { node.disabled = false; node.textContent = 'Загрузить'; }
         } else if (item.kind==='video') jump(item);
