@@ -80,9 +80,11 @@ jobs:
             value="$(awk -v label="$label" '$1 == label && $2 ~ /^[0-9]+$/ {print $2; exit}' "$RUNNER_TEMP/storage-diagnosis")"
             echo "$label=${value:-unknown}" >> "$GITHUB_OUTPUT"
           done
+          db_error="$(awk '$1 == "db_diagnosis_unavailable" && $2 ~ /^[A-Za-z]+$/ {print $2; exit}' "$RUNNER_TEMP/storage-diagnosis")"
+          echo "db_error=${db_error:-none}" >> "$GITHUB_OUTPUT"
           exit "$ssh_status"
 
-      - name: "Disk KiB — home ${{ steps.server.outputs.account_home }}, media ${{ steps.server.outputs.media }}, pg ${{ steps.server.outputs.postgres }}, TG video ${{ steps.server.outputs.telegram_video }}, TG photo ${{ steps.server.outputs.telegram_image }}, other video ${{ steps.server.outputs.other_video }}, other photo ${{ steps.server.outputs.other_image }}"
+      - name: "Disk KiB — home ${{ steps.server.outputs.account_home }}, media ${{ steps.server.outputs.media }}, pg ${{ steps.server.outputs.postgres }}, db status ${{ steps.server.outputs.db_error }}"
         if: always() && steps.server.outcome == 'success'
         run: echo "Storage totals measured"
 
