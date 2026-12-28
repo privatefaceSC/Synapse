@@ -76,13 +76,13 @@ jobs:
             "bash -s -- '$GITHUB_SHA'" < deploy/alwaysdata-deploy.sh | tee "$RUNNER_TEMP/storage-diagnosis"
           ssh_status=${PIPESTATUS[0]}
           set -e
-          for label in account_home media virtualenv git cache; do
+          for label in account_home media virtualenv git cache postgres telegram_video telegram_image other_video other_image; do
             value="$(awk -v label="$label" '$1 == label && $2 ~ /^[0-9]+$/ {print $2; exit}' "$RUNNER_TEMP/storage-diagnosis")"
             echo "$label=${value:-unknown}" >> "$GITHUB_OUTPUT"
           done
           exit "$ssh_status"
 
-      - name: "Disk KiB — home ${{ steps.server.outputs.account_home }}, media ${{ steps.server.outputs.media }}, venv ${{ steps.server.outputs.virtualenv }}, git ${{ steps.server.outputs.git }}, cache ${{ steps.server.outputs.cache }}"
+      - name: "Disk KiB — home ${{ steps.server.outputs.account_home }}, media ${{ steps.server.outputs.media }}, pg ${{ steps.server.outputs.postgres }}, TG video ${{ steps.server.outputs.telegram_video }}, TG photo ${{ steps.server.outputs.telegram_image }}, other video ${{ steps.server.outputs.other_video }}, other photo ${{ steps.server.outputs.other_image }}"
         if: always() && steps.server.outcome == 'success'
         run: echo "Storage totals measured"
 

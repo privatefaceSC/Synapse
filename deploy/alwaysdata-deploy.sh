@@ -58,6 +58,11 @@ git merge --ff-only FETCH_HEAD
 test "$(git rev-parse HEAD)" = "$expected_sha"
 echo "Checked out $expected_sha"
 
+# Aggregate sizes only; this read-only diagnostic does not print file names.
+if [[ -x .venv/bin/python ]]; then
+  timeout 60 .venv/bin/python deploy/storage-diagnostic.py || echo "db_diagnosis_unavailable timeout"
+fi
+
 # Incremental fetches can leave many copies of the APK as loose objects.
 # Only pack loose objects, keep all refs/history and skip large temporary packs.
 loose_kib="$(git count-objects -v | awk '$1 == "size:" {print $2}')"
