@@ -4,6 +4,7 @@ import re
 import stat
 
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import URL
 
 
 def account_database_url():
@@ -23,12 +24,34 @@ def account_database_url():
                     return entry.split(b'=', 1)[1].decode()
         except (OSError, UnicodeError):
             continue
+    # If the server keeps its password in libpq's password file, derive only
+    # the non-secret connection coordinates and let libpq read the password.
+    try:
+        with open(os.path.expanduser('~/.pgpass'), encoding='utf-8') as source:
+            for line in source:
+                if not line.strip() or line.lstrip().startswith('#'):
+                    continue
+                fields = re.split(r'(?<!\\):', line.rstrip('\r\n'), maxsplit=4)
+                if len(fields) != 5:
+                    continue
+                host, port, db, user, _ = fields
+                if db != 'synapseivan_synapse' or user == '*' or not user:
+                    continue
+                if host == '*':
+                    host = 'postgresql-synapseivan.alwaysdata.net'
+                if not host.endswith('.alwaysdata.net') or port not in ('5432', '*'):
+                    continue
+                return URL.create('postgresql+psycopg', username=user,
+                                  host=host, port=5432, database=db)
+    except OSError:
+        pass
     return None
 
 
 try:
     url = account_database_url()
-    if not url or not url.startswith(('postgresql://', 'postgresql+psycopg://')):
+    if not url or (isinstance(url, str) and not url.startswith(
+            ('postgresql://', 'postgresql+psycopg://'))):
         raise RuntimeError('No PostgreSQL connection available')
     engine = create_engine(url, connect_args={'connect_timeout': 5})
     root = os.path.realpath(os.path.expanduser('~/synapse/media'))
