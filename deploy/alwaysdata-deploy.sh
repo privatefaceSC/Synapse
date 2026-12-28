@@ -22,6 +22,7 @@ for entry in "$HOME" "$HOME/synapse/media" "$HOME/synapse/.venv" "$HOME/synapse/
   esac
   if [[ -d "$entry" ]]; then
     size="$(timeout 90 du -skx -- "$entry" 2>/dev/null | cut -f1)" || size=unavailable
+    if [[ "$label" == account_home ]]; then account_home_kib="$size"; fi
     echo "$label $size"
   fi
 done
@@ -60,7 +61,16 @@ echo "Checked out $expected_sha"
 
 # Aggregate sizes only; this read-only diagnostic does not print file names.
 if [[ -x .venv/bin/python ]]; then
-  timeout 60 .venv/bin/python deploy/storage-diagnostic.py || echo "db_diagnosis_unavailable timeout"
+  marker="$HOME/synapse/media/.manual-safe-cleanup-20261227.stamp"
+  if [[ ! -e "$marker" && "${account_home_kib:-}" =~ ^[0-9]+$ ]]; then
+    if timeout 90 .venv/bin/python deploy/storage-diagnostic.py --clear-safe "$account_home_kib"; then
+      touch "$marker"
+    else
+      echo "Safe cleanup unavailable"
+    fi
+  else
+    timeout 60 .venv/bin/python deploy/storage-diagnostic.py || echo "db_diagnosis_unavailable timeout"
+  fi
 fi
 
 # Incremental fetches can leave many copies of the APK as loose objects.

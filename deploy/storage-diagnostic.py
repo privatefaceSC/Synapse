@@ -2,9 +2,12 @@
 import os
 import re
 import stat
+import sys
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL
+
+sys.path.insert(0, os.getcwd())
 
 
 def account_database_url():
@@ -48,6 +51,24 @@ def account_database_url():
     return None
 
 
+def clear_safe_cache(engine, root, used_kib, db_size):
+    from sqlalchemy.orm import sessionmaker
+    from data import db_sessions, telegram_bridge
+
+    needed = max(0, used_kib + (int(db_size) + 1023) // 1024 - 512 * 1024) * 1024
+    os.environ['SKILLWOOD_MEDIA_ROOT'] = root
+    db_sessions.__factory = sessionmaker(bind=engine)
+    db_sessions.__engine = engine
+    with telegram_bridge._media_process_trim_lock() as locked:
+        if not locked:
+            raise RuntimeError('Media cleanup already running')
+        _, snapshot = telegram_bridge._scan_media_store()
+        freed = telegram_bridge._expire_uploads_and_previews(snapshot, needed)
+        if freed < needed:
+            freed += telegram_bridge._evict_unreferenced_media(needed - freed, snapshot)
+    return freed
+
+
 try:
     url = account_database_url()
     if not url or (isinstance(url, str) and not url.startswith(
@@ -82,5 +103,12 @@ try:
     print('postgres', int(db_size) // 1024)
     for key, size in totals.items():
         print(key, size // 1024)
+    if len(sys.argv) == 3 and sys.argv[1] == '--clear-safe':
+        # A one-off reclaim only of expired uploads, disposable previews and
+        # files with no database references. No originals or avatars.
+        freed = clear_safe_cache(engine, root, int(sys.argv[2]), db_size)
+        print('cache_freed', freed // 1024)
 except Exception as error:
     print('db_diagnosis_unavailable', type(error).__name__)
+    if '--clear-safe' in sys.argv:
+        sys.exit(1)
