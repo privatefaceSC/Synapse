@@ -8,6 +8,23 @@ if [[ ! "$expected_sha" =~ ^[0-9a-f]{40}$ ]]; then
 fi
 
 cd "$HOME/synapse"
+# Temporary aggregate diagnostics for the reported site outage. These commands
+# do not read user messages or print file names.
+echo "Disk diagnosis (KiB)"
+quota -s 2>/dev/null || echo "Account quota command unavailable"
+for entry in "$HOME" "$HOME/synapse/media" "$HOME/synapse/.venv" "$HOME/synapse/.git" "$HOME/.cache"; do
+  case "$entry" in
+    "$HOME") label=account_home ;;
+    "$HOME/synapse/media") label=media ;;
+    "$HOME/synapse/.venv") label=virtualenv ;;
+    "$HOME/synapse/.git") label=git ;;
+    *) label=cache ;;
+  esac
+  if [[ -d "$entry" ]]; then
+    size="$(timeout 90 du -skx -- "$entry" 2>/dev/null | cut -f1)" || size=unavailable
+    echo "$label $size"
+  fi
+done
 if [[ "$(git branch --show-current)" != dev ]]; then
   echo 'Server checkout is not on dev' >&2
   exit 1
