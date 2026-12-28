@@ -76,7 +76,7 @@ jobs:
             "bash -s -- '$GITHUB_SHA'" < deploy/alwaysdata-deploy.sh | tee "$RUNNER_TEMP/storage-diagnosis"
           ssh_status=${PIPESTATUS[0]}
           set -e
-          for label in account_home media virtualenv git cache postgres telegram_video telegram_image other_video other_image cache_freed old_media_freed old_media_count old_media_needed; do
+          for label in account_home media virtualenv git cache postgres telegram_video telegram_image other_video other_image cache_freed old_media_freed old_media_count old_media_needed account_after media_after; do
             value="$(awk -v label="$label" '$1 == label && $2 ~ /^[0-9]+$/ {print $2; exit}' "$RUNNER_TEMP/storage-diagnosis")"
             echo "$label=${value:-unknown}" >> "$GITHUB_OUTPUT"
           done
@@ -84,7 +84,7 @@ jobs:
           echo "db_error=${db_error:-none}" >> "$GITHUB_OUTPUT"
           exit "$ssh_status"
 
-      - name: "Old media — freed KiB ${{ steps.server.outputs.old_media_freed }}, files ${{ steps.server.outputs.old_media_count }}, needed KiB ${{ steps.server.outputs.old_media_needed }}"
+      - name: "After cleanup KiB — home ${{ steps.server.outputs.account_after }}, media ${{ steps.server.outputs.media_after }}, postgres ${{ steps.server.outputs.postgres }}"
         if: always() && steps.server.outcome == 'success'
         run: echo "Storage totals measured"
 

@@ -81,6 +81,12 @@ if [[ -x .venv/bin/python ]]; then
       echo "Old media cleanup unavailable"
     fi
   fi
+  for item in "$HOME" "$HOME/synapse/media"; do
+    label=account_after
+    [[ "$item" == "$HOME/synapse/media" ]] && label=media_after
+    measured="$(timeout 90 du -skx -- "$item" 2>/dev/null | cut -f1)" || measured=unavailable
+    echo "$label $measured"
+  done
 fi
 
 # Incremental fetches can leave many copies of the APK as loose objects.
