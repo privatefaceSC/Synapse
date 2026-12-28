@@ -51,6 +51,7 @@ jobs:
           test -n "$API_KEY" || { echo 'Missing ALWAYSDATA_API_KEY'; exit 1; }
 
       - name: Update server checkout
+        id: server
         env:
           DEPLOY_KEY: ${{ secrets.ALWAYSDATA_SSH_PRIVATE_KEY }}
         run: |
@@ -67,11 +68,23 @@ jobs:
             echo 'AlwaysData SSH host fingerprint mismatch'; exit 1;
           }
           chmod 600 "$HOME/.ssh/synapse_deploy" "$HOME/.ssh/known_hosts"
+          set +e
           ssh -i "$HOME/.ssh/synapse_deploy" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o IdentitiesOnly=yes -o ConnectTimeout=15 \
             synapseivan@ssh-synapseivan.alwaysdata.net \
-            "bash -s -- '$GITHUB_SHA'" < deploy/alwaysdata-deploy.sh
+            "bash -s -- '$GITHUB_SHA'" < deploy/alwaysdata-deploy.sh | tee "$RUNNER_TEMP/storage-diagnosis"
+          ssh_status=${PIPESTATUS[0]}
+          set -e
+          for label in account_home media virtualenv git cache; do
+            value="$(awk -v label="$label" '$1 == label && $2 ~ /^[0-9]+$/ {print $2; exit}' "$RUNNER_TEMP/storage-diagnosis")"
+            echo "$label=${value:-unknown}" >> "$GITHUB_OUTPUT"
+          done
+          exit "$ssh_status"
+
+      - name: "Disk KiB — home ${{ steps.server.outputs.account_home }}, media ${{ steps.server.outputs.media }}, venv ${{ steps.server.outputs.virtualenv }}, git ${{ steps.server.outputs.git }}, cache ${{ steps.server.outputs.cache }}"
+        if: always() && steps.server.outcome == 'success'
+        run: echo "Storage totals measured"
 
       - name: Restart site and verify revision
         env:
