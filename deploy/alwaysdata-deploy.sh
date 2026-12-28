@@ -71,6 +71,16 @@ if [[ -x .venv/bin/python ]]; then
   else
     timeout 60 .venv/bin/python deploy/storage-diagnostic.py || echo "db_diagnosis_unavailable timeout"
   fi
+  # One-time owner-requested removal, oldest confirmed chat photos/videos first.
+  # Keep the application rows so clients report unavailable media correctly.
+  old_media_marker="$HOME/synapse/media/.manual-old-media-20261227.stamp"
+  if [[ ! -e "$old_media_marker" && "${account_home_kib:-}" =~ ^[0-9]+$ ]]; then
+    if timeout 180 .venv/bin/python deploy/cleanup-old-chat-media.py "$account_home_kib"; then
+      touch "$old_media_marker"
+    else
+      echo "Old media cleanup unavailable"
+    fi
+  fi
 fi
 
 # Incremental fetches can leave many copies of the APK as loose objects.
