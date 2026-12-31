@@ -24,7 +24,12 @@
         if (!message.outgoing && message.display_author) {
             bubble.appendChild(element('div', 'chat-preview-author', message.display_author));
         }
-        const photo = (message.attachments || []).find(item => item.kind === 'image' && item.preview_url);
+        // A saved Telegram photo has no remote preview after deletion.
+        // Only use the attachment URL provided for an ordinary local copy.
+        const savedPhoto = message.deleted && message.messenger_name === 'Telegram'
+            && message.ttl_seconds == null;
+        const photo = (message.attachments || []).find(item => item.kind === 'image' &&
+            (message.deleted ? savedPhoto && item.availability === 'local' && item.url : item.preview_url));
         if (photo) {
             const image = element('img', 'chat-preview-image');
             image.loading = 'lazy';
@@ -32,7 +37,7 @@
             if (photo.width > 0 && photo.height > 0) {
                 image.style.aspectRatio = String(photo.width) + ' / ' + String(photo.height);
             }
-            image.src = photo.preview_url;
+            image.src = message.deleted ? photo.url : photo.preview_url;
             bubble.appendChild(image);
         }
         let text = message.text || '';

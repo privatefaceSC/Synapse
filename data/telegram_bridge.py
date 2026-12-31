@@ -115,7 +115,7 @@ _DEFAULT_AUTOMATIC_VIDEO_MAX_SECONDS = 3 * 60
 _DEFAULT_MEDIA_STORE_MAX_MB = 450
 _DEFAULT_MEDIA_CACHE_TARGET_MB = 350
 _DEFAULT_MEDIA_CLEANUP_INTERVAL_SECONDS = 30 * 60
-_MEDIA_TRIM_POLICY_VERSION = 5
+_MEDIA_TRIM_POLICY_VERSION = 6
 _DEFAULT_CATCHUP_IMAGE_MAX_MB = 8
 _CATCHUP_MEDIA_MAX_AGE_SECONDS = 15 * 60
 _MEDIA_EVICTION_GRACE_SECONDS = 15 * 60
@@ -138,6 +138,12 @@ _media_trimmed_at = 0.0
 _media_cleanup_thread = None
 _media_cleanup_guard = threading.Lock()
 _media_pressure_at = 0.0
+_photo_pressure_at = 0.0
+_photo_download_slots = None
+_photo_download_loop = None
+_photos_in_flight = {}  # (owner, local message id) -> deleted during download
+_photo_tasks = set()
+_pending_photo_events = {}
 ALBUM_STAGE_MAX_AGE_SECONDS = 6 * 60 * 60
 # Результат проверки «является ли megagroup группой комментариев канала».
 # Отрицательный ответ кэшируем ненадолго: связь группы с каналом может
@@ -653,16 +659,20 @@ def _safe_media_file_path(stored_path):
     """Возвращает абсолютный путь только внутри media/."""
     if not stored_path:
         return None
-    root = os.path.realpath(os.path.abspath(_media_root()))
-    candidate = os.path.realpath(os.path.abspath(
-        os.path.join(root, str(stored_path))))
-    try:
-        if os.path.normcase(os.path.commonpath((root, candidate))) != \
-                os.path.normcase(root):
+    # When a concurrent album upload creates the directory, Windows
+    # realpath can temporarily return an extended drive prefix for just
+    # one path. Resolve both again, keeping the containment check intact.
+    for attempt in range(2):
+        root = os.path.realpath(os.path.abspath(_media_root()))
+        candidate = os.path.realpath(os.path.abspath(
+            os.path.join(root, str(stored_path))))
+        try:
+            common = os.path.commonpath((root, candidate))
+        except (OSError, ValueError):
+            if os.name == 'nt' and attempt == 0:
+                continue
             return None
-    except (OSError, ValueError):
-        return None
-    return candidate
+        return candidate if os.path.normcase(common) == os.path.normcase(root) else None
 
 
 def _media_eviction_hysteresis(limit):
@@ -870,9 +880,8 @@ def _evict_old_media(bytes_needed, existing_files=None):
     """Last resort under quota pressure: remove old photos and videos.
 
     Keep the Attachment row so the chat explicitly shows an unavailable file.
-    Prefer Android media, then old Telegram messages already deleted at the
-    source, and finally Synapse media. Never touch pinned, recent, shared,
-    saved-sticker, or one-time Telegram media.
+    Never remove Telegram media here. A deleted message may only have
+    its local copy left.
     """
     bytes_needed = max(0, int(bytes_needed or 0))
     if not bytes_needed:
@@ -884,7 +893,7 @@ def _evict_old_media(bytes_needed, existing_files=None):
 
     from datetime import datetime, timedelta
 
-    from sqlalchemy import and_, exists, or_
+    from sqlalchemy import and_, exists
     from sqlalchemy.orm import aliased
 
     from data import db_sessions
@@ -905,9 +914,7 @@ def _evict_old_media(bytes_needed, existing_files=None):
                         seconds=_OLD_MEDIA_MIN_AGE_SECONDS),
                     Messages.pinned_at.is_(None),
                     Messages.tg_ttl_seconds.is_(None),
-                    or_(Messages.messenger_name.in_(('MAX', 'VK', 'Synapse')),
-                        and_(Messages.messenger_name == 'Telegram',
-                             Messages.deleted_at.isnot(None))),
+                    Messages.messenger_name.in_(('MAX', 'VK', 'Synapse')),
                     ~exists().where(
                         DirectAttachment.stored_path == Attachment.stored_path),
                     ~exists().where(
@@ -921,7 +928,7 @@ def _evict_old_media(bytes_needed, existing_files=None):
         db.close()
 
     cutoff = time.time() - _OLD_MEDIA_MIN_AGE_SECONDS
-    priority = {'MAX': 0, 'VK': 1, 'Telegram': 2, 'Synapse': 3}
+    priority = {'MAX': 0, 'VK': 1, 'Synapse': 2}
     candidates = []
     for stored_path, messenger in rows:
         file_meta = existing_files.get(stored_path)
@@ -977,6 +984,10 @@ def _expire_uploads_and_previews(existing_files, bytes_needed):
 
 
 def _reclaim_cache(requested, files):
+    # An old display rendition can be the last surviving copy. Promote it
+    # before the preview expiry pass, even when no space needs reclaiming.
+    from data.telegram_photo_recovery import recover_deleted_photo_previews
+    recover_deleted_photo_previews(files)
     freed = _expire_uploads_and_previews(files, requested)
     if freed < requested:
         freed += _evict_reloadable_telegram_media(requested - freed, files)
@@ -1084,17 +1095,21 @@ def schedule_media_cache_trim():
     return _schedule_media_cache_trim(force=True)
 
 
-def reserve_media_write(size, replacing_size=0):
+def reserve_media_write(size, replacing_size=0, *, background_photo=False):
     """Атомарно резервирует место для любого writer в этом процессе.
 
     Если лимит достигнут, вытесняем только кэш и бесхозные файлы.
     Локи берём в порядке eviction -> reservation,
     чтобы параллельные upload-запросы не зависли.
     """
-    global _media_reserved_bytes, _media_pressure_at
+    global _media_reserved_bytes, _media_pressure_at, _photo_pressure_at
     size = max(0, int(size or 0))
     replacing_size = max(0, int(replacing_size or 0))
-    limit = _media_store_max_bytes()
+    # Rotate reloadable files at the soft target. A failed background save
+    # must neither spend the interactive reserve nor throttle a manual upload.
+    limit = _media_cache_target_bytes() if background_photo else _media_store_max_bytes()
+    if background_photo and not limit:
+        raise MediaStoreFullError('Кэш фотографий отключён')
     growth = max(0, size - replacing_size)
     def reserve():
         global _media_reserved_bytes
@@ -1112,7 +1127,8 @@ def reserve_media_write(size, replacing_size=0):
     # удалить одни и те же файлы.
     if limit > 0 and growth <= limit:
         with _media_eviction_lock:
-            if _media_pressure_at and time.monotonic() - _media_pressure_at < 15:
+            pressure_at = _photo_pressure_at if background_photo else _media_pressure_at
+            if pressure_at and time.monotonic() - pressure_at < 15:
                 raise MediaStoreFullError('Недостаточно места для этого файла')
             before, existing_files = _scan_media_store()
             with _media_reservation_lock:
@@ -1133,7 +1149,9 @@ def reserve_media_write(size, replacing_size=0):
             with _media_reservation_lock:
                 if after + _media_reserved_bytes + growth <= limit:
                     return reserve()
-                if not freed:
+                if background_photo:
+                    _photo_pressure_at = time.monotonic()
+                elif not freed:
                     _media_pressure_at = time.monotonic()
 
     limit_mb = round(limit / 1024 / 1024)
@@ -1638,7 +1656,7 @@ def _ensure_attachment_stub(db, user_id, message_id, kind, msg):
     return att
 
 
-def _save_attachment(db, user_id, message_id, kind, data, msg):
+def _save_attachment(db, user_id, message_id, kind, data, msg, *, photo_stub=None):
     """Шифрует и кладёт медиа в media/<user_id>/.
 
     Если файл был вытеснен, повторно используем ту же Attachment-строку
@@ -1646,7 +1664,7 @@ def _save_attachment(db, user_id, message_id, kind, data, msg):
     """
     from data.crypto import encrypt_bytes
 
-    existing = _ensure_attachment_stub(
+    existing = photo_stub or _ensure_attachment_stub(
         db, user_id, message_id, kind, msg)
     if existing is None:
         # Стикеры не ленивые: для них по-прежнему создаём
@@ -1671,7 +1689,8 @@ def _save_attachment(db, user_id, message_id, kind, data, msg):
     os.makedirs(os.path.dirname(existing_full), exist_ok=True)
     encrypted = encrypt_bytes(data)
     try:
-        reservation = reserve_media_write(len(encrypted))
+        reservation = reserve_media_write(
+            len(encrypted), background_photo=photo_stub is not None)
     except MediaStoreFullError as exc:
         _state_for(user_id)["last_media_skip"] = str(exc)
         return None
@@ -1742,6 +1761,96 @@ async def _download_media_payload(msg, kind, user_id=None, progress_callback=Non
         return None, None
     state["last_media_skip"] = None
     return kind, data
+
+
+def _store_received_photo(stub, msg, data, lifecycle):
+    """Recheck the original attachment after the network wait.
+
+    A Telegram delete only sets deleted_at and should not cancel the save.
+    Explicit removal in Synapse or an account switch must cancel it.
+    """
+    from data import db_sessions
+    from data.attachments import Attachment
+    from data.users import Messages
+
+    owner = stub.user_id
+    with db_sessions.create_session() as db:
+        current = (db.query(Attachment)
+                   .join(Messages, Messages.id == Attachment.message_id)
+                   .filter(Attachment.id == stub.id,
+                           Attachment.message_id == stub.message_id,
+                           Attachment.user_id == owner,
+                           Attachment.stored_path == stub.stored_path,
+                           Attachment.kind == "image",
+                           Messages.user_id == owner,
+                           Messages.messenger_name == "Telegram",
+                           Messages.tg_message_id == msg.id,
+                           Messages.tg_ttl_seconds.is_(None)).first())
+        if current is None or _lifecycle_token(owner) != lifecycle:
+            return False
+        # Release the DB connection before a quota sweep opens its own.
+        db.commit()
+        return _save_attachment(db, owner, current.message_id, "image", data,
+                                msg, photo_stub=current) is not None
+
+
+async def _cache_received_photo(stub, msg, lifecycle):
+    """Keep normal Telegram photos while their source is still available."""
+    global _photo_download_slots, _photo_download_loop
+    if (stub is None or stub.kind != "image" or not getattr(msg, "id", None)
+            or getattr(msg, "web_preview", None) or getattr(msg, "action", None)
+            or getattr(getattr(msg, "media", None), "ttl_seconds", None)):
+        return False
+
+    loop = asyncio.get_running_loop()
+    if _photo_download_loop is not loop:
+        _photo_download_loop = loop
+        _photo_download_slots = asyncio.Semaphore(2)
+    owner = stub.user_id
+    key = (owner, stub.message_id)
+    if key in _photos_in_flight:
+        return False
+    _photos_in_flight[key] = False
+    saved = False
+    try:
+        async with _photo_download_slots:
+            if _lifecycle_token(owner) != lifecycle:
+                return False
+            size = getattr(getattr(msg, "file", None), "size", None) or 0
+            if (_encrypted_size_estimate(size) > _media_cache_target_bytes()
+                    or (_photo_pressure_at and time.monotonic() - _photo_pressure_at < 15)):
+                _state_for(owner)["last_media_skip"] = "Нет места в кэше фотографий"
+                return False
+            path = _safe_media_file_path(stub.stored_path)
+            if not path or os.path.isfile(path):
+                return False
+            kind, data = await asyncio.wait_for(
+                _download_media_payload(msg, "image", user_id=owner), timeout=30)
+            if kind != "image" or not data or _lifecycle_token(owner) != lifecycle:
+                return False
+            # Encryption and quota checks may involve a network filesystem.
+            saved = await asyncio.to_thread(_store_received_photo, stub, msg, data, lifecycle)
+            return saved
+    except Exception as exc:
+        _state_for(owner)["last_media_skip"] = f"Фото: {type(exc).__name__}"
+        logger.warning("Could not cache Telegram photo (%s)", type(exc).__name__)
+        return False
+    finally:
+        deleted = _photos_in_flight.pop(key, False)
+        if deleted and not saved and _lifecycle_token(owner) == lifecycle:
+            from data.telegram_photo_recovery import recover_deleted_photo_previews
+            await asyncio.to_thread(
+                recover_deleted_photo_previews, None, message_ids=[stub.message_id])
+
+
+def _queue_received_photo(stub, msg, lifecycle):
+    """Keep forwarding and background catch-up independent of photo I/O."""
+    if len(_photo_tasks) >= 2 * _RECENT_SYNC_BACKLOG_TOTAL_LIMIT:
+        _state_for(stub.user_id)["last_media_skip"] = "Очередь фотографий заполнена"
+        return
+    task = asyncio.create_task(_cache_received_photo(stub, msg, lifecycle))
+    _photo_tasks.add(task)
+    task.add_done_callback(_photo_tasks.discard)
 
 
 async def _maybe_fetch_avatar(chat, chat_id, user_id=None, client=None,
@@ -1856,9 +1965,25 @@ async def _maybe_fetch_avatar(chat, chat_id, user_id=None, client=None,
 
 async def _handle_message(event, user_id=None, client=None,
                           expected_lifecycle=None):
+    # A delete can arrive even before get_chat/get_sender completes. Only
+    # remember events for photos actually being received on this connection.
+    msg = event.message
     owner = _normalize_user_id(user_id)
     if expected_lifecycle is None:
         expected_lifecycle = _lifecycle_token(owner)
+    key = (owner, expected_lifecycle, event.chat_id, getattr(msg, "id", None))
+    track = bool(getattr(msg, "photo", None) and key[-1] and key not in _pending_photo_events)
+    if track:
+        _pending_photo_events[key] = None
+    try:
+        await _receive_message(event, owner, client, expected_lifecycle)
+    finally:
+        if track:
+            _pending_photo_events.pop(key, None)
+
+
+async def _receive_message(event, user_id, client, expected_lifecycle):
+    owner = _normalize_user_id(user_id)
     if _lifecycle_token(owner) != expected_lifecycle:
         return
     # Пропускаем чаты с выключенными уведомлениями. Архив Telegram не
@@ -1876,8 +2001,8 @@ async def _handle_message(event, user_id=None, client=None,
     preloaded_media = None
 
     # Одноразовое фото важно забрать до сетевых запросов метаданных чата:
-    # после открытия в Telegram оно может исчезнуть. Обычные фото/файлы
-    # остаются на прежнем ленивом пути ниже.
+    # после открытия в Telegram оно может исчезнуть. Обычные фото
+    # сохраняем после записи сообщения, чтобы не потерять быстрое удаление.
     media = getattr(msg, "media", None)
     if (kind is not None and getattr(media, "ttl_seconds", None)
             and (kind not in ("video", "video_note") or event.is_private)):
@@ -1905,6 +2030,7 @@ async def _handle_message(event, user_id=None, client=None,
     # синхронно из веб-панели) мы уже создали запись в БД с этим
     # tg_message_id. Если эхо прилетело — не дублируем.
     tg_message_id_for_dupe = getattr(msg, "id", None)
+    existing_photo = None
     if tg_message_id_for_dupe is not None:
         from data import db_sessions
         from data.attachments import Attachment
@@ -1951,18 +2077,21 @@ async def _handle_message(event, user_id=None, client=None,
                                 _media_root(), att.stored_path))
                             for att in attachments):
                         return
-                    # Даже если тяжёлый файл не качаем в
-                    # catch-up, оставляем стабильный stub для явного
-                    # «загрузить» в UI. Сам catch-up автоматически
-                    # repair-ит только свежие voice/audio.
+                    # The history view may have already created a stub
+                    # before the live photo arrived.
                     if kind in _REMOTE_ATTACHMENT_KINDS:
-                        _ensure_attachment_stub(
+                        stub = _ensure_attachment_stub(
                             db, _normalize_user_id(user_id), exists.id,
                             kind, msg)
-                    if kind == "image" or not _catchup_media_allowed(msg, kind):
+                    if kind == "image":
+                        existing_photo = stub
+                    elif not _catchup_media_allowed(msg, kind):
                         return
         finally:
             db.close()
+    if existing_photo is not None:
+        await _cache_received_photo(existing_photo, msg, expected_lifecycle)
+        return
 
     # Контакт = сам чат: для лички это собеседник, для группы/канала —
     # название чата. event.get_chat() возвращает собеседника и для
@@ -2015,7 +2144,8 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                                     client=None, archived=None, muted=None,
                                     download_media=True, notify=True,
                                     preloaded_media=None,
-                                    expected_lifecycle=None, created_at=None):
+                                    expected_lifecycle=None, created_at=None,
+                                    defer_photo=False):
     """Скачивает медиа (если есть), пишет запись в БД и тянет аватар чата.
     Вынесено из `_handle_message`, чтобы тем же кодом сохранять и сообщения,
     созданные синхронно прямо из веб-панели (forward / send) — иначе UI ждёт
@@ -2153,6 +2283,9 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
                                  archived=archived,
                                  muted=muted, commit=False)
         if message is not None:
+            if kind == "image" and message.deleted_at is None:
+                message.deleted_at = _pending_photo_events.get(
+                    (owner, expected_lifecycle, chat_id, getattr(msg, "id", None)))
             if getattr(msg, 'views', None) is not None:
                 message.tg_views = msg.views
             _sync_message_reactions(db, message.id, msg)
@@ -2162,16 +2295,17 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
     # повторить с новой Session, если сетевой SQLite кратко занят другим
     # потоком. Точный tg_message_id не даст создать дубль.
     message = db_sessions.run_write_transaction(persist_message_row)
-    if message is not None and not was_known:
+    if message is not None and not was_known and message.deleted_at is None:
         notify_message_id = message.id
 
+    stub = None
     if message is not None and kind is not None:
         db = db_sessions.create_session()
         try:
             if data is not None:
                 _save_attachment(db, owner, message.id, kind, data, msg)
             elif kind in _REMOTE_ATTACHMENT_KINDS:
-                _ensure_attachment_stub(db, owner, message.id, kind, msg)
+                stub = _ensure_attachment_stub(db, owner, message.id, kind, msg)
         finally:
             db.close()
 
@@ -2185,6 +2319,14 @@ async def _persist_telegram_message(msg, chat_id, chat, chat_key, chat_type,
             webpush.enqueue_message(notify_message_id)
         except Exception as exc:  # noqa: BLE001
             _state_for(user_id)["error"] = f"webpush: {exc}"
+
+    # Commit the message and enqueue its notification before the download.
+    # A delete received during the transfer can now mark the same DB row.
+    if download_media and kind == "image" and stub is not None:
+        if defer_photo:
+            _queue_received_photo(stub, msg, expected_lifecycle)
+        else:
+            await _cache_received_photo(stub, msg, expected_lifecycle)
 
     # Фото профиля собеседника/группы — лениво, один раз.
     if _lifecycle_token(owner) != expected_lifecycle:
@@ -2560,9 +2702,11 @@ async def _repair_telegram_media(message_id, msg, kind, user_id=None,
 
     # Stub появляется даже при временной ошибке Telegram:
     # повторный catch-up или явный клик смогут докачать его.
-    _ensure_message_attachment_stub(
+    stub = _ensure_message_attachment_stub(
         message_id, msg, kind, user_id=owner)
-    if kind in ("image", "video", "video_note"):
+    if kind == "image":
+        return await _cache_received_photo(stub, msg, expected_lifecycle)
+    if kind in ("video", "video_note"):
         return False
     if not _background_media_allowed(msg, kind):
         return False
@@ -2765,12 +2909,13 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
             if existing_id is not None:
                 if (kind in _REMOTE_ATTACHMENT_KINDS
                         and not has_live_attachment):
-                    _ensure_message_attachment_stub(
-                        existing_id, msg, kind, user_id=owner)
-                    if kind != "image" and _catchup_media_allowed(msg, kind):
+                    if _catchup_media_allowed(msg, kind):
                         await _repair_telegram_media(
                             existing_id, msg, kind, user_id=owner,
                             expected_lifecycle=expected_lifecycle)
+                    else:
+                        _ensure_message_attachment_stub(
+                            existing_id, msg, kind, user_id=owner)
                 continue
             text = getattr(msg, "message", None) or ""
             if not text and kind is None:
@@ -2796,7 +2941,7 @@ async def _sync_recent_dialogs_once(user_id=None, client=None,
                 author_tg_chat_id=author_tg_chat_id,
                 user_id=owner, client=client,
                 download_media=_catchup_media_allowed(msg, kind),
-                notify=False,
+                notify=False, defer_photo=True,
                 expected_lifecycle=expected_lifecycle)
             saved += 1
     if _lifecycle_token(owner) == expected_lifecycle:
@@ -3431,11 +3576,14 @@ async def _handle_deleted(event, user_id=None):
     """Пометить наши Messages с указанными tg_message_id как удалённые.
 
     Для каналов/супергрупп `event.chat_id` есть → фильтр по чату.
-    Для лички/малых групп `event.chat_id` обычно None — id'шники
-    глобально уникальны в рамках моего диалога, фильтруем только по id."""
+    Для лички/малых групп `event.chat_id` обычно None. У каналов и
+    супергрупп своя нумерация, там такие же id могут принадлежать другим фото."""
     import datetime as _dt
+    from sqlalchemy import or_
     from data import db_sessions
+    from data.attachments import Attachment
     from data.contacts import MessengerHandle
+    from data.telegram_photo_recovery import recover_deleted_photo_previews
     from data.users import Messages
 
     ids = list(getattr(event, "deleted_ids", None) or [])
@@ -3443,6 +3591,12 @@ async def _handle_deleted(event, user_id=None):
         return
     owner = _normalize_user_id(user_id)
     chat_id = getattr(event, "chat_id", None)
+    deleted_at = _dt.datetime.now()
+    for key in _pending_photo_events:
+        user, lifecycle, peer, tg_id = key
+        if (user == owner and lifecycle == _lifecycle_token(owner) and tg_id in ids
+                and (peer == chat_id or (chat_id is None and peer > -1_000_000_000_000))):
+            _pending_photo_events[key] = deleted_at
     db = db_sessions.create_session()
     try:
         q = db.query(Messages).filter(
@@ -3451,19 +3605,33 @@ async def _handle_deleted(event, user_id=None):
             Messages.tg_message_id.in_(ids),
             Messages.deleted_at.is_(None),
         )
+        handles = db.query(MessengerHandle.id).filter(
+            MessengerHandle.user_id == owner,
+            MessengerHandle.messenger_name == "Telegram")
         if chat_id is not None:
-            handle_ids = [hid for (hid,) in db.query(MessengerHandle.id).filter(
-                MessengerHandle.user_id == owner,
-                MessengerHandle.messenger_name == "Telegram",
-                MessengerHandle.tg_chat_id == chat_id).all()]
-            if not handle_ids:
-                return
-            q = q.filter(Messages.handle_id.in_(handle_ids))
-        q.update({Messages.deleted_at: _dt.datetime.now()},
+            handles = handles.filter(MessengerHandle.tg_chat_id == chat_id)
+        else:
+            handles = handles.filter(
+                MessengerHandle.tg_chat_id > -1_000_000_000_000,
+                or_(MessengerHandle.tg_chat_type.is_(None),
+                    MessengerHandle.tg_chat_type != "channel"))
+        q = q.filter(Messages.handle_id.in_(handles))
+        photos = []
+        photo_rows = (q.with_entities(Messages.id)
+                      .join(Attachment, Attachment.message_id == Messages.id)
+                      .filter(Attachment.user_id == owner, Attachment.kind == "image"))
+        for (mid,) in photo_rows:
+            if (owner, mid) in _photos_in_flight:
+                _photos_in_flight[owner, mid] = True
+            else:
+                photos.append(mid)
+        q.update({Messages.deleted_at: deleted_at},
                  synchronize_session=False)
         db.commit()
     finally:
         db.close()
+    if photos:
+        await asyncio.to_thread(recover_deleted_photo_previews, None, message_ids=photos)
 
 
 async def _handle_edited(event, user_id=None):
@@ -3518,8 +3686,12 @@ async def _handle_edited(event, user_id=None):
     new_kind = _media_kind(msg)
     saved_kind = None
     media_data = None
-    if (not target_has_media and new_kind is not None
-            and new_kind not in ("image", "video", "video_note")):
+    if new_kind == "image":
+        # A caption edit can be the first event with a usable photo for a
+        # message that was imported as a placeholder.
+        await _repair_telegram_photo(target_id, msg, user_id=owner)
+    elif (not target_has_media and new_kind is not None
+          and new_kind not in ("video", "video_note")):
         # Telegram download может ждать сеть десятки секунд.
         # В это время ни одна SQLite-сессия не остаётся открытой.
         saved_kind, media_data = await _download_media_payload(
@@ -7584,7 +7756,8 @@ async def _forward_message(source_chat_id, message_id, target_chat_id,
             if text or kind is not None:
                 await _persist_telegram_message(
                     msg, int(target_chat_id), chat, chat_key, chat_type,
-                    True, "Вы", kind, text, user_id=owner, client=client)
+                    True, "Вы", kind, text, user_id=owner, client=client,
+                    defer_photo=True)
         except Exception as exc:  # noqa: BLE001
             state["error"] = f"forward_persist: {exc}"
 
@@ -7638,7 +7811,7 @@ async def _forward_messages_bulk(source_chat_id, message_ids, target_chat_id,
                     await _persist_telegram_message(
                         msg, int(target_chat_id), chat, chat_key,
                         chat_type, True, "Вы", kind, text,
-                        user_id=owner, client=client)
+                        user_id=owner, client=client, defer_photo=True)
             except Exception as exc:  # noqa: BLE001
                 state["error"] = f"forward_bulk_persist: {exc}"
     except Exception as exc:  # noqa: BLE001

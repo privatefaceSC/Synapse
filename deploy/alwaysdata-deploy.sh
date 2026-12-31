@@ -68,8 +68,8 @@ fi
 
 # Expose health checks only. Paths, log contents and account statistics do
 # not belong in the public build log.
-if [[ -f media/.cache-trim-v5.stamp ]] &&
-   [[ -n "$(find media/.cache-trim-v5.stamp -mmin -20 -print -quit)" ]]; then
+if [[ -f media/.cache-trim-v6.stamp ]] &&
+   [[ -n "$(find media/.cache-trim-v6.stamp -mmin -20 -print -quit)" ]]; then
   echo "Media maintenance: recent pass"
 else
   echo "Media maintenance: waiting for the first pass"

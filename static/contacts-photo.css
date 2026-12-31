@@ -2,6 +2,19 @@
     position:absolute; border:0; border-radius:24px; padding:12px 18px;
     background:var(--glass,#333); color:var(--ink,#fff); box-shadow:var(--edge);
 }
+/* Keep the deletion marker on just the affected album tile. The photo
+   underneath stays clickable and the badge never changes the grid size. */
+#feed .media-album-grid .bubble.deleted:has(> .media-img[data-full]) > .deleted-banner {
+    display:flex!important;
+    position:absolute;
+    top:6px; left:6px; z-index:1;
+    justify-content:center;
+    width:24px; height:24px; margin:0; padding:0; gap:0;
+    border-radius:50%;
+    font-size:0;
+    pointer-events:none;
+}
+#feed .media-album-grid .deleted-banner .ui-icon { width:14px; height:14px }
 @media (max-width:767.98px) {
     #feed { --single-photo-height: min(460px, 56svh) }
     .mobile-focus { --single-photo-height: min(30svh,260px) }
